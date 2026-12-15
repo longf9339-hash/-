@@ -29,7 +29,7 @@ class DictionaryStore {
   Future<Database> _openBuiltin() async {
     final dir=await getDatabasesPath();
     await Directory(dir).create(recursive:true);
-    final file=File('$dir/kotoba_zh_v7.sqlite');
+    final file=File('$dir/kotoba_zh_v8.sqlite');
     if(!await file.exists()){
       final asset=await rootBundle.load('assets/dictionary.sqlite');
       final tmp=File(file.path+'.tmp');
@@ -129,6 +129,15 @@ class DictionaryStore {
       }
     }
     return out;
+  }
+  Future<List<Entry>> examples(Entry entry) async{
+    final db=await builtin();
+    final word=entry['word']?.toString()??'',sourceId=entry['source_id']?.toString()??'';
+    final reading=entry['reading']?.toString()??'';
+    final ids=sourceId.isNotEmpty?await db.rawQuery('SELECT rowid FROM entries WHERE source_id=? AND word=?',[sourceId,word]):await db.rawQuery('SELECT rowid FROM entries WHERE word=? AND reading=?',[word,reading]);
+    if(ids.length!=1)return [];
+    final rows=await db.rawQuery("SELECT s.*,l.surface,l.sense,l.curated FROM example_links l JOIN example_sentences s ON s.id=l.sentence_id WHERE l.entry_id=? ORDER BY CASE WHEN s.chinese<>'' THEN 0 ELSE 1 END,l.curated DESC,length(s.japanese),s.id LIMIT 30",[ids.first['rowid']]);
+    return rows.map((r)=>Map<String,dynamic>.from(r)).toList();
   }
   Future<List<Map<String,dynamic>>> rubySegments(Entry entry) async{
     try{
@@ -314,7 +323,7 @@ class _DictionaryPageState extends State<DictionaryPage>{
         if(input.text.trim().isNotEmpty&&!searching&&error.isEmpty&&results.isEmpty)const ListTile(title:Text('本地没有找到词条'),subtitle:Text('试试原形、假名，或者使用在线搜索。')),
         ...results.map((r)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(children:[Expanded(child:Text(r['word'].toString(),style:Theme.of(context).textTheme.titleLarge)),IconButton(tooltip:'加入单词本',onPressed:()=>widget.onSave(r),icon:const Icon(Icons.bookmark_add_outlined))]),
-          if((r['reading']??'').toString().isNotEmpty)Text(cleanDictionaryText(r['reading']),style:TextStyle(color:Theme.of(context).colorScheme.primary)),
+          if((r['reading']??'').toString().isNotEmpty)Text(preferredReading(r['reading'],word:r['word'].toString()),style:TextStyle(color:Theme.of(context).colorScheme.primary)),
           const SizedBox(height:6),SelectableText(dictionaryMeaning(r['meaning']),contextMenuBuilder:(c,state){
           final sel=state.textEditingValue.selection;
           final selected=sel.isValid&&!sel.isCollapsed?sel.textInside(state.textEditingValue.text):'';
