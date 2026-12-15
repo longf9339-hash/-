@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'library.dart';
 import 'local_features.dart';
+import 'morphology.dart';
 
 class ExampleSection extends StatefulWidget{
   final Entry entry;
@@ -36,6 +37,9 @@ class ExampleItem extends StatefulWidget{
 }
 class _ExampleItemState extends State<ExampleItem>{
   String translated='',error='';
+  List<Map<String,dynamic>> tokens=[];
+  bool segmenting=false;
+  Future<void> segment() async{setState(()=>segmenting=true);try{final result=await Morphology.analyze(value('japanese'));if(mounted)setState(()=>tokens=result);}catch(e){if(mounted)setState(()=>error='分词失败：'+e.toString());}finally{if(mounted)setState(()=>segmenting=false);}}
   bool busy=false;
   String value(String key)=>widget.entry[key]?.toString()??'';
   Future<void> translate() async{
@@ -60,6 +64,8 @@ class _ExampleItemState extends State<ExampleItem>{
     final meaning=cn.isNotEmpty?cn:translated.isNotEmpty?translated:en;
     return Container(margin:const EdgeInsets.only(top:12),padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerLow,borderRadius:BorderRadius.circular(16),border:Border.all(color:Theme.of(context).colorScheme.outlineVariant)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       SelectableText.rich(highlighted(context)),
+      if(tokens.isNotEmpty)Wrap(spacing:3,runSpacing:4,children:[for(final token in tokens)ActionChip(label:Column(mainAxisSize:MainAxisSize.min,children:[if(Morphology.reading(token).isNotEmpty)Text(Morphology.reading(token),style:Theme.of(context).textTheme.labelSmall),Text(token['surface_form']?.toString()??'')]),onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:widget.onSave,initial:Morphology.base(token)))))]),
+      TextButton.icon(onPressed:segmenting?null:tokens.isEmpty?segment:()=>setState(()=>tokens=[]),icon:const Icon(Icons.touch_app_outlined),label:Text(segmenting?'分词中…':tokens.isEmpty?'逐词查词 / 假名':'收起逐词查词')),
       if(cn.isNotEmpty)Padding(padding:const EdgeInsets.only(top:8),child:SelectableText(cn,style:TextStyle(color:Theme.of(context).colorScheme.onSurfaceVariant,height:1.5)))else...[
         if(en.isNotEmpty)Text(en,style:Theme.of(context).textTheme.bodySmall),
         if(translated.isNotEmpty)SelectableText('机器翻译：'+translated),

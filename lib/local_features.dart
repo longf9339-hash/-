@@ -16,6 +16,7 @@ import 'library.dart';
 final appearance=ValueNotifier<ThemeMode>(ThemeMode.system);
 final textScale=ValueNotifier<double>(1);
 final speech=FlutterTts();
+final speechRate=ValueNotifier<double>(.45);
 const secureStore=FlutterSecureStorage();
 Future<void> speakText(String text,{bool japanese=true}) async {
   final value=text.trim();
@@ -27,7 +28,7 @@ Future<void> speakText(String text,{bool japanese=true}) async {
     return;
   }
   await speech.setLanguage(language);
-  await speech.setSpeechRate(0.45);
+  await speech.setSpeechRate(speechRate.value);
   await speech.speak(value);
 }
 Future<String> translateOffline(String text,bool japanese) async {
