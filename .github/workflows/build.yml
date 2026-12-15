@@ -54,37 +54,46 @@ jobs:
             sleep "$delay"
           done
           flutter build apk --release
-      - name: Apply persistent Android signing key when configured
+      - name: Sign APK with fixed release key and verify certificate
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
         run: |
           set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?Missing persistent keystore secret}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing keystore password}"
+          : "${ANDROID_KEY_PASSWORD:?Missing key password}"
+          : "${ANDROID_KEY_ALIAS:?Missing key alias}"
+          : "${ANDROID_CERT_SHA256:?Missing baseline certificate fingerprint}"
           apk=build/app/outputs/flutter-apk/app-release.apk
           signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
           test -n "$signer"
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            test -n "$ANDROID_KEYSTORE_PASSWORD"
-            test -n "$ANDROID_KEY_PASSWORD"
-            test -n "$ANDROID_KEY_ALIAS"
-            umask 077
-            ks="$(mktemp)"
-            trap 'rm -f "$ks"' EXIT
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ks"
-            "$signer" sign --ks "$ks" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out "${apk%.apk}-signed.apk" "$apk"
-            mv "${apk%.apk}-signed.apk" "$apk"
-          else
-            echo "::warning::Persistent signing key is not configured. This APK may not update earlier installations. Set the four ANDROID_KEY secrets before distributing updates."
-          fi
+          umask 077
+          ks="$(mktemp)"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ks"
+          "$signer" sign --ks "$ks" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out "${apk%.apk}-signed.apk" "$apk"
+          mv "${apk%.apk}-signed.apk" "$apk"
           "$signer" verify --verbose --print-certs "$apk" > android-signing-certificate.txt
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' android-signing-certificate.txt | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          expected="$(printf '%s' "$ANDROID_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::APK certificate does not match pinned baseline. Refusing to publish."
+            exit 1
+          fi
+          sha256sum "$apk" > android-apk-sha256.txt
+          echo "APK signature verified against pinned certificate."
       - uses: actions/upload-artifact@v5
         with:
           name: KotobaNote-APK
           path: |
             build/app/outputs/flutter-apk/app-release.apk
             android-signing-certificate.txt
+            android-apk-sha256.txt
   ios:
     runs-on: macos-latest
     steps:
