@@ -3,6 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+concurrency:
+  group: mobile-build-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   backend-tests:
     runs-on: ubuntu-latest
@@ -68,7 +71,16 @@ jobs:
           python-version: '3.12'
       - run: python3 tools/build_dictionary.py
       - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter build ios --release --no-codesign
+      - name: Include ML Kit translation resources in unsigned app
+        run: |
+          tmp="$(mktemp -d)"
+          curl -fL --retry 3 -o "$tmp/MLKitTranslate_resource.bundle.zip" "https://github.com/d-date/google-mlkit-swiftpm/releases/download/9.0.3/MLKitTranslate_resource.bundle.zip"
+          unzip -q "$tmp/MLKitTranslate_resource.bundle.zip" -d "$tmp"
+          bundle="$(find "$tmp" -type d -name MLKitTranslate_resource.bundle -print -quit)"
+          test -n "$bundle"
+          cp -R "$bundle" build/ios/iphoneos/Runner.app/
       - run: |
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
