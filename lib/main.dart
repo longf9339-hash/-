@@ -241,7 +241,7 @@ class _NotebookState extends State<Notebook> {
       CheckboxListTile(value:cloudOcr,onChanged:readingImages?null:(v)=>setDialog(()=>cloudOcr=v??false),title:const Text('使用云端 OCR（可选，图片会上传）')),
       if(!cloudOcr)CheckboxListTile(value:chineseOcr,onChanged:readingImages?null:(v)=>setDialog(()=>chineseOcr=v??false),title:const Text('中文识别优先（默认日语）')),
       CheckboxListTile(value:vertical,onChanged:readingImages?null:(v)=>setDialog(()=>vertical=v??false),title:const Text('竖排日文识别')),
-      TextButton.icon(onPressed:readingImages?null:()async{setDialog(()=>readingImages=true);try{final picked=await ImagePicker().pickMultiImage(maxWidth:1800);if(picked.isEmpty)return;final recognized=<String>[];for(final photo in picked.take(10)){final bytes=await photo.readAsBytes();if(bytes.length>8*1024*1024)throw Exception('图片过大');if(cloudOcr){final result=await api('/ocr',{'image':base64Encode(bytes),'vertical':vertical});recognized.add(result['text'].toString());}else{final value=await PlatformTextRecognizer.instance.recognizeText(photo.path,script:chineseOcr?TextRecognitionScript.chinese:TextRecognitionScript.japanese);if(value.trim().isNotEmpty)recognized.add(value);}}if(c.mounted){input.text=[input.text,...recognized].where((v)=>v.trim().isNotEmpty).join('\n');setDialog(()=>ai=cloudOcr&&aiReady);}}catch(e){notify(e.toString());}finally{if(c.mounted)setDialog(()=>readingImages=false);}},icon:const Icon(Icons.image_outlined),label:Text(readingImages?'正在识别…':'选择多张图片识别（最多10张）')),
+      TextButton.icon(onPressed:readingImages?null:()async{setDialog(()=>readingImages=true);try{final picked=await ImagePicker().pickMultiImage(maxWidth:1800);if(picked.isEmpty)return;final recognized=<String>[];for(final photo in picked.take(10)){final bytes=await photo.readAsBytes();if(bytes.length>8*1024*1024)throw Exception('图片过大');if(cloudOcr){final result=await api('/ocr',{'image':base64Encode(bytes),'vertical':vertical});recognized.add(result['text'].toString());}else{final value=await PlatformTextRecognizer.instance.recognizeText(photo.path,script:chineseOcr?TextRecognitionScript.chinese:TextRecognitionScript.japanese);if(value.trim().isNotEmpty)recognized.add(value);}}if(recognized.isEmpty)throw Exception('没有识别到文字，请更换清晰截图或切换识别语言');if(c.mounted){input.text=[input.text,...recognized].where((v)=>v.trim().isNotEmpty).join('\n');setDialog(()=>ai=cloudOcr&&aiReady);}}catch(e){notify(e.toString());}finally{if(c.mounted)setDialog(()=>readingImages=false);}},icon:const Icon(Icons.image_outlined),label:Text(readingImages?'正在识别…':'选择多张图片识别（最多10张）')),
       CheckboxListTile(value:ai,onChanged:(v)=>setDialog(()=>ai=v??false),title:const Text('AI 提取和原创例句（所选 AI 或自有后端）'),controlAffinity:ListTileControlAffinity.leading)
     ]))),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),FilledButton(onPressed:readingImages?null:()=>Navigator.pop(c,true),child:const Text('导入单词'))])));
     final text=input.text.trim(), origin=source.text.trim();input.dispose();source.dispose();if(ok!=true||!mounted)return;if(text.isEmpty){notify('请先粘贴正文或识别截图，链接本身不包含笔记内容');return;}
@@ -288,7 +288,7 @@ class _NotebookState extends State<Notebook> {
     trailing:const Icon(Icons.chevron_right),onTap:()=>openDetail(r),onLongPress:()=>saveFromDictionary(r));
   void openTranslation([String initial='']) {
     Navigator.push(context,MaterialPageRoute(builder:(_)=>TranslationPage(initial:initial,translate:(text) async {
-      if(geminiKey.isEmpty)throw Exception('请设置 AI API 密钥，或使用 DeepSeek 网页版');
+      if(geminiKey.isEmpty){final found=await DictionaryStore.instance.search(text);final exact=found.where((r)=>r['word']==text||r['reading']==text||r['meaning']==text).toList();if(exact.isNotEmpty)return exact.map((r)=>[r['word'],r['reading'],r['meaning']].whereType<String>().join('  ')).join('\n');throw Exception('本地辞书仅支持词汇释义，完整语句翻译请设置 AI 或使用 DeepSeek 网页版');}
       final result=await gemini('/translate',{'text':text});
       return [result['translation'],result['analysis'],result['polite']].whereType<String>().join('\n\n');
     },onSave:saveFromDictionary)));
@@ -472,10 +472,37 @@ class WordDetail extends StatefulWidget {
   @override State<WordDetail> createState()=>_WordDetailState();
 }
 class _WordDetailState extends State<WordDetail>{
-  String ai='';bool busy=false;
+  String ai='',wiki='',wikiError='';bool busy=false,wikiBusy=false;
   late RowData entry;
   @override void initState(){super.initState();entry={...widget.entry};refresh();}
   Future<void> refresh() async {try{final found=await DictionaryStore.instance.search(entry['word'].toString());final exact=found.where((r)=>r['word']==entry['word']&&(entry['reading']==null||r['reading']==entry['reading'])).toList();if(mounted&&exact.isNotEmpty)setState(()=>entry={...entry,...exact.first});}catch(_){}}
+  Future<void> loadWiki() async{
+    if(wikiBusy)return;
+    setState((){wikiBusy=true;wikiError='';});
+    try{
+      final word=entry['word'].toString();
+      Future<Map> request(Map<String,String> params) async{
+        final uri=Uri.https('ja.wiktionary.org','/w/api.php',{'action':'parse','page':word,'format':'json','formatversion':'2',...params});
+        final res=await http.get(uri,headers:{'User-Agent':'KotobaNote/0.4.4 (dictionary reader; https://github.com/longf9339-hash/-)'}).timeout(const Duration(seconds:15));
+        if(res.statusCode!=200)throw Exception('HTTP '+res.statusCode.toString());
+        final value=jsonDecode(res.body) as Map;
+        if(value['error']!=null)throw Exception('维基词典暂无对应页面');
+        return value['parse'] as Map;
+      }
+      final info=await request({'prop':'sections'});
+      final sections=(info['sections'] as List? ?? []).whereType<Map>().toList();
+      final target=sections.where((v)=>v['line']=='日本語').toList();
+      if(target.isEmpty)throw Exception('未找到日语词条章节');
+      final page=await request({'prop':'text','section':target.first['index'].toString()});
+      final doc=html.parse(page['text'].toString());
+      for(final e in doc.querySelectorAll('style,script,table,.mw-editsection,.reference,.mw-cite-backlink')){e.remove();}
+      final values=doc.querySelectorAll('p,ol > li').map((e)=>e.text.trim()).where((v)=>v.isNotEmpty).take(8).join('\n\n');
+      if(values.isEmpty)throw Exception('没有可显示的摘要');
+      final preview=String.fromCharCodes(values.runes.take(1200));
+      if(mounted)setState(()=>wiki=preview);
+    }catch(e){if(mounted)setState(()=>wikiError=e.toString());}
+    finally{if(mounted)setState(()=>wikiBusy=false);}
+  }
   Widget selectable(String value)=>SelectableText(value,contextMenuBuilder:(c,state){
     final s=state.textEditingValue.selection;final selected=s.isValid&&!s.isCollapsed?s.textInside(state.textEditingValue.text):'';
     return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[...state.contextMenuButtonItems,if(selected.isNotEmpty)ContextMenuButtonItem(label:'查词',onPressed:(){ContextMenuController.removeAny();widget.onLookup(selected);}),if(selected.isNotEmpty)ContextMenuButtonItem(label:'翻译',onPressed:(){ContextMenuController.removeAny();widget.onTranslate(selected);})]);
@@ -488,7 +515,11 @@ class _WordDetailState extends State<WordDetail>{
     if(entry['origin']!=null)Text(entry['origin'].toString(),style:Theme.of(context).textTheme.bodySmall),
     for(final field in {'pos':'词性','example':'例句','translation':'例句翻译','synonyms':'近义词','antonyms':'反义词','collocations':'常用搭配'}.entries)if((entry[field.key]??'').toString().isNotEmpty)...[const Divider(),Text(field.value,style:const TextStyle(fontWeight:FontWeight.bold)),selectable(entry[field.key].toString())],
     const Divider(),const Text('网络词典',style:TextStyle(fontWeight:FontWeight.bold)),
-    for(final source in widget.sources.entries)ListTile(title:Text(source.key),trailing:const Icon(Icons.open_in_new),onTap:()async{final uri=Uri.parse(source.value.replaceAll('{word}',Uri.encodeComponent(entry['word'].toString())));if(context.mounted)Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryWebPage(name:source.key,uri:uri)));}),
+    ListTile(title:const Text('维基词典 · 在线释义预览'),subtitle:const Text('按需获取日语原文（CC BY-SA）'),trailing:const Icon(Icons.download_outlined),onTap:loadWiki),
+    if(wikiBusy)const LinearProgressIndicator(),
+    if(wikiError.isNotEmpty)Text(wikiError),
+    if(wiki.isNotEmpty)...[selectable(wiki),const Text('来源：日语维基词典贡献者，CC BY-SA；节选内容。'),TextButton(onPressed:()=>launchUrl(Uri.parse('https://creativecommons.org/licenses/by-sa/4.0/'),mode:LaunchMode.externalApplication),child:const Text('许可协议'))],
+    for(final source in widget.sources.entries)ListTile(title:Text(source.key),trailing:const Icon(Icons.chevron_right),onTap:()async{final uri=Uri.parse(source.value.replaceAll('{word}',Uri.encodeComponent(entry['word'].toString())));if(context.mounted)Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryWebPage(name:source.key,uri:uri)));}),
     const Divider(),OutlinedButton(onPressed:busy?null:()async{setState(()=>busy=true);try{final value=await widget.onAI();if(mounted)setState(()=>ai=value);}catch(e){if(mounted)setState(()=>ai=e.toString());}finally{if(mounted)setState(()=>busy=false);}},child:const Text('AI 例句、近反义词及用法解析')),
     if(busy)const LinearProgressIndicator(),if(ai.isNotEmpty)...[const Text('AI 生成内容，请核对'),selectable(ai)]
   ]));
