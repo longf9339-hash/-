@@ -1,4 +1,4 @@
-# KotobaNote / ことばノート · 0.2.2
+# KotobaNote / ことばノート · 0.3.0
 安卓和 iOS 共用 Flutter 源码，蓝色 Material 3。个人使用原型，非正式生产服务。
 
 ## 功能
@@ -47,3 +47,6 @@ Actions → Build mobile prototype → Run workflow；下载 Artifacts。请勿�
 
 ## 国内 AI 接口（0.2.2）
 右上角 AI 设置可选豆包（火山方舟）、DeepSeek、Gemini。填写自己的 API Key 及模型/接入点 ID 后测试。豆包使用 https://ark.cn-beijing.volces.com/api/v3/chat/completions ，请在 https://console.volcengine.com/ark/region:cn-beijing/overview 开通具有图片理解能力的模型，建议开启安心体验模式。DeepSeek 使用 https://api.deepseek.com/chat/completions ，推荐 deepseek-flash（支持图像），官方按量计费，密钥在 https://platform.deepseek.com/ 。三者均可用于文字提取、释义、例句；图片需所选模型支持，国内接口目前使用 JPG/PNG/WebP。密钥不持久化、不上传仓库、不跨端同步；免费额度和可用性取决于服务商，不自动跨服务商回退，防止意外费用或数据传输。连接测试仅验证文字，实际 OCR 与 API 调用尚待用户凭据实测。小红书自动同步仍待授权，双端同步仍需自有后端。
+
+## 0.3.0 辞书和本地 EPUB
+构建前运行 `python3 tools/build_dictionary.py`（Windows: `python tools/build_dictionary.py`），下载并校验固定版 JMdict，生成 SQLite 离线词库。日英约 21.9 万词条，另有 60 条原创日中常用词。日中扩展可自行导入 UTF-8 JSON（`{"日語":"中文释义"}` 或 `[{"word":"日語","reading":"にほんご","meaning":"日语"}]`）、TSV（单词、假名、释义）或手动新增。词库按文件名称分组，可删自建词库；不支持 MDX/MDD。在线查询按钮打开浏览器的搜索结果，不抓取收费辞书。JMdict 来源及许可：EDRDG ©、https://www.edrdg.org/edrdg/licence.html 、https://github.com/scriptin/jmdict-simplified 、CC BY-SA 4.0（https://creativecommons.org/licenses/by-sa/4.0/），本项目将数据转换为 SQLite、保留词形/读音/英文释义、简化其余字段；衍生词库同许可。书架可导入无 DRM 的 EPUB，文件解析为本地章节文本，不联网，保存章节和字体大小，选择文字后查词并收藏。首版不还原原始 CSS、插图、竖排、ruby 注音或复杂版式；不支持 DRM。书籍和词库仅本机保存，不上传服务器；收藏进入已有同步机制。新功能尚未手机实测。

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'library.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -216,15 +217,30 @@ class _NotebookState extends State<Notebook> {
       if((r['origin']??'')!='')Text('出处：'+r['origin'].toString(),style:const TextStyle(fontSize:12)),
       if(reviewing)Row(children:[Expanded(child:OutlinedButton(onPressed:()=>review(r,false),child:const Text('没记住'))),const SizedBox(width:8),Expanded(child:FilledButton(onPressed:()=>review(r,true),child:const Text('记住了')))])
     ])));
+  void saveFromDictionary(Map<String,dynamic> entry) {
+    addCard({...entry,'favorite':true});
+    notify('已加入单词本');
+  }
   @override Widget build(BuildContext context){
     final now=DateTime.now().millisecondsSinceEpoch;
     final due=cards.where((r)=>(r['due']??0)<=now).toList();
     final q=query.text.trim().toLowerCase();
     final filtered=cards.where((r)=> (tab!=2||r['favorite']==true) && [r['word'],r['reading'],r['meaning']].any((s)=>s.toString().toLowerCase().contains(q))).toList();
     return Scaffold(
-      appBar:AppBar(title:Text(['ことば発見','我的学习源','单词本','今日复习'][tab]),actions:[IconButton(tooltip:'AI 接口设置',onPressed:configureAI,icon:const Icon(Icons.auto_awesome)),IconButton(tooltip:'同步设置',onPressed:configure,icon:const Icon(Icons.cloud_outlined)),IconButton(tooltip:'立即同步',onPressed:syncing?null:()=>sync(),icon:const Icon(Icons.sync))]),
+      appBar:AppBar(title:Text(['ことば発見','我的学习源','单词本','今日复习'][tab]),actions:[PopupMenuButton<String>(tooltip:'辞书与阅读',onSelected:(v){
+        if(v=='dictionary')Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:saveFromDictionary)));
+        if(v=='books')Navigator.push(context,MaterialPageRoute(builder:(_)=>BooksPage(onSave:saveFromDictionary)));
+      },itemBuilder:(_)=>const [
+        PopupMenuItem(value:'dictionary',child:ListTile(leading:Icon(Icons.menu_book),title:Text('离线辞书'))),
+        PopupMenuItem(value:'books',child:ListTile(leading:Icon(Icons.local_library_outlined),title:Text('EPUB 书架')))
+      ]),IconButton(tooltip:'AI 接口设置',onPressed:configureAI,icon:const Icon(Icons.auto_awesome)),IconButton(tooltip:'同步设置',onPressed:configure,icon:const Icon(Icons.cloud_outlined)),IconButton(tooltip:'立即同步',onPressed:syncing?null:()=>sync(),icon:const Icon(Icons.sync))]),
       body:SafeArea(child:Column(children:[
         if(syncing||busy)const LinearProgressIndicator(),
+        if(tab==0) Padding(padding:const EdgeInsets.fromLTRB(12,8,12,0),child:Row(children:[
+          Expanded(child:OutlinedButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:saveFromDictionary))),icon:const Icon(Icons.menu_book),label:const Text('辞书'))),
+          const SizedBox(width:8),
+          Expanded(child:OutlinedButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>BooksPage(onSave:saveFromDictionary))),icon:const Icon(Icons.local_library_outlined),label:const Text('EPUB 书架')))
+        ])),
         Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:4),child:Row(children:[Text(status,style:Theme.of(context).textTheme.bodySmall),const Spacer(),Text('待复习 '+due.length.toString(),style:Theme.of(context).textTheme.bodySmall)])),
         if(tab==0||tab==2)Padding(padding:const EdgeInsets.all(12),child:TextField(controller:query,onChanged:(_)=>setState((){}),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:'搜索日语、假名或中文',border:OutlineInputBorder(borderRadius:BorderRadius.circular(16))))),
         Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(16,4,16,90),children:tab==1?[
