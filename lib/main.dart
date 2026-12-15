@@ -32,6 +32,7 @@ class _NotebookState extends State<Notebook> {
   Timer? timer, pendingSync;
   @override void initState() {
     super.initState();
+    translateSelection=openTranslation;
     server = widget.prefs.getString('server') ?? '';
     token = widget.prefs.getString('token') ?? '';
     final saved = widget.prefs.getString('records');
@@ -48,7 +49,7 @@ class _NotebookState extends State<Notebook> {
     timer = Timer.periodic(const Duration(minutes: 5), (_) => sync(quiet:true));
     if (server.isNotEmpty && token.isNotEmpty) unawaited(sync(quiet:true));
   }
-  @override void dispose(){ timer?.cancel(); pendingSync?.cancel(); query.dispose(); super.dispose(); }
+  @override void dispose(){ timer?.cancel(); pendingSync?.cancel(); translateSelection=null; query.dispose(); super.dispose(); }
   Future<void> save() async { await widget.prefs.setString('records',jsonEncode(rows)); }
   void notify(String message) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))); }
   String idFor(String kind, String name) => kind+':'+name.trim();
@@ -227,7 +228,7 @@ class _NotebookState extends State<Notebook> {
       Row(children:[Expanded(child:Text(r['word']??'',style:Theme.of(context).textTheme.headlineSmall)),IconButton(onPressed:()=>put(r['id'],{'favorite':r['favorite']!=true}),icon:Icon(r['favorite']==true?Icons.bookmark:Icons.bookmark_border)),PopupMenuButton<String>(onSelected:(v){if(v=='delete')put(r['id'],{'deleted':true});},itemBuilder:(_)=>[const PopupMenuItem(value:'delete',child:Text('删除卡片'))])]),
       Text(r['reading']??'',style:TextStyle(color:Theme.of(context).colorScheme.primary)),
       if(reviewing) ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('点击查看释义'),children:[learningText(r['meaning']??''),learningText(r['example']??''),learningText(r['translation']??'')]) else ...[const SizedBox(height:8),SelectableText(r['meaning']??''),if((r['example']??'')!='')...[const Divider(),learningText(r['example']),learningText(r['translation']??'')]],
-      if(!reviewing)...[for(final ex in (r['extraExamples'] as List? ?? [])) Padding(padding:const EdgeInsets.only(top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(ex['example']??''),Text(ex['translation']??'')])),TextButton.icon(onPressed:busy?null:()=>makeExamples(r),icon:const Icon(Icons.auto_awesome),label:const Text('AI 场景造句'))],
+      if(!reviewing)...[for(final ex in (r['extraExamples'] as List? ?? [])) Padding(padding:const EdgeInsets.only(top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[learningText(ex['example']??''),learningText(ex['translation']??'')])),TextButton.icon(onPressed:busy?null:()=>makeExamples(r),icon:const Icon(Icons.auto_awesome),label:const Text('AI 场景造句'))],
       if(r['demo']==true)const Text('示例内容',style:TextStyle(fontSize:12,color:Colors.grey)),
       if((r['origin']??'')!='')Text('出处：'+r['origin'].toString(),style:const TextStyle(fontSize:12)),
       if(reviewing)Row(children:[Expanded(child:OutlinedButton(onPressed:()=>review(r,false),child:const Text('没记住'))),const SizedBox(width:8),Expanded(child:FilledButton(onPressed:()=>review(r,true),child:const Text('记住了')))])
