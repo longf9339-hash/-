@@ -4,6 +4,7 @@ import 'package:fsrs/fsrs.dart' as fsrs;
 import 'package:kana_kit/kana_kit.dart';
 import 'local_features.dart';
 import 'learning_tools.dart';
+import 'dictionary_display.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -223,31 +224,23 @@ class _NotebookState extends State<Notebook> {
     if(result==true && mounted){final uri=Uri.tryParse(a.text.trim()); if(a.text.trim().isNotEmpty && (uri==null || uri.scheme!='https' || uri.host.isEmpty)){notify('请输入 HTTPS 服务地址');}else if(b.text.trim().isNotEmpty && b.text.trim().length<32){notify('密钥至少 32 字符');}else{setState((){server=a.text.trim();token=b.text.trim();status=connected?'尚未同步':'本地模式';});await widget.prefs.setString('server',server);await widget.prefs.setString('token',token);await sync();}}
     a.dispose();b.dispose();
   }
-  String extractXhsLink(String value){
-    for(final match in RegExp(r'https://[^\s<>]+').allMatches(value)){
-      final link=match.group(0)!.replaceFirst(RegExp(r'[，。！？）】]+$'),'');
-      final uri=Uri.tryParse(link);final host=uri?.host.toLowerCase()??'';
-      if(host=='xiaohongshu.com'||host.endsWith('.xiaohongshu.com')||host=='xhslink.com'||host.endsWith('.xhslink.com'))return link;
-    }
-    return '';
+  Future<void> importShare() async{
+    final clipboard=await Clipboard.getData(Clipboard.kTextPlain);
+    if(!mounted)return;
+    await importContent(initialText:clipboard?.text??'');
   }
-  Future<void> importShare() async {
-    String value='';
-    final shared=await showDialog<String>(context:context,builder:(c)=>StatefulBuilder(builder:(c,refresh)=>AlertDialog(title:const Text('导入小红书学习内容'),content:Column(mainAxisSize:MainAxisSize.min,children:[
-      const Text('粘贴完整分享文字或链接，也可从相册识别截图。仅链接无法自动获取笔记正文。'),
-      TextFormField(initialValue:value,maxLines:5,onChanged:(v)=>value=v,decoration:const InputDecoration(hintText:'分享文案 / 链接 / 日语正文')),
-      TextButton.icon(onPressed:()async{final data=await Clipboard.getData(Clipboard.kTextPlain);if(c.mounted)Navigator.pop(c,data?.text??value);},icon:const Icon(Icons.content_paste),label:const Text('直接导入剪贴板'))
-    ]),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('取消')),FilledButton(onPressed:()=>Navigator.pop(c,value),child:const Text('继续'))])));
-    if(!mounted||shared==null)return;
-    final link=extractXhsLink(shared);
-    final content=link.isEmpty?shared:shared.replaceFirst(link,'').trim();
-    await importContent(originLink:link,initialText:content);
-  }
-  Future<void> addSource() async {
-    final name=TextEditingController(), link=TextEditingController();
-    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('添加学习来源'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:name,decoration:const InputDecoration(labelText:'博主昵称')),TextField(controller:link,decoration:const InputDecoration(labelText:'小红书主页 HTTPS 链接')),const SizedBox(height:8),const Text('原型仅保存订阅，平台自动获取尚未接通。')]),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('添加'))]));
-    if(ok==true && mounted){final uri=Uri.tryParse(extractXhsLink(link.text));final host=uri?.host.toLowerCase()??'';if(name.text.trim().isEmpty || uri?.scheme!='https' || !(host=='xiaohongshu.com'||host.endsWith('.xiaohongshu.com')||host=='xhslink.com'||host.endsWith('.xhslink.com'))){notify('请填写昵称与有效小红书链接');}else{put(idFor('source',extractXhsLink(link.text)),{'kind':'source','name':name.text.trim(),'link':extractXhsLink(link.text),'deleted':false});}}
-    name.dispose();link.dispose();
+  Future<void> openLearningResources() async{
+    const resources=[
+      ['Nihongo','从假名到 N2 的引导式网页课程','https://prodyte.github.io/nihongo/','https://github.com/Prodyte/nihongo'],
+      ['OpenJLPT','分级词汇、汉字、语法及例句（参考等级）','https://evanclan.github.io/OpenJLPT/','https://github.com/evanclan/OpenJLPT'],
+      ['Kana Practice','假名互动测验、汉字练习','https://github.com/davidbelesp/kana-practice','https://github.com/davidbelesp/kana-practice'],
+      ['KanaFlow','罗马音输入及词汇打字练习','https://github.com/NajmosSalahin/KanaFlow','https://github.com/NajmosSalahin/KanaFlow'],
+      ['Japanese Language Data','开放语法与日语资料','https://github.com/jkindrix/japanese-language-data','https://github.com/jkindrix/japanese-language-data']
+    ];
+    await Navigator.push(context,MaterialPageRoute(builder:(c)=>Scaffold(appBar:AppBar(title:const Text('GitHub 学习资源')),body:ListView(padding:const EdgeInsets.all(12),children:[
+      const Padding(padding:EdgeInsets.all(12),child:Text('外部开源项目。前两项可直接进入在线学习，其余提供项目源码及使用说明；网络页面不属于本地课程。')),
+      for(final r in resources)Card(child:ListTile(title:Text(r[0]),subtitle:Text(r[1]),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>DictionaryWebPage(name:r[0],uri:Uri.parse(r[2])))),trailing:IconButton(tooltip:'GitHub 源码',onPressed:()=>launchUrl(Uri.parse(r[3]),mode:LaunchMode.externalApplication),icon:const Icon(Icons.code))))
+    ]))));
   }
   void addCard(RowData fields) {final word=(fields['word']??'').toString().trim();if(word.isEmpty)return;final reading=(fields['reading']??'').toString().trim();final id=idFor('card',word+'|'+reading);put(id,{'kind':'card','stage':0,'due':0,'favorite':false,...?rows[id],...fields,'word':word,'deleted':false,'demo':false});}
   Future<void> persistImports() async{await widget.prefs.setString('imports',jsonEncode(imports));}
@@ -275,7 +268,7 @@ class _NotebookState extends State<Notebook> {
       const Divider(),const Text('匹配词条'),
       if(originalWords.isEmpty)const Text('没有匹配到可学习词汇，原文已保留。'),
       Row(children:[TextButton(onPressed:()=>refresh(()=>choices.addAll(List.generate(originalWords.length,(i)=>i))),child:const Text('全选')),TextButton(onPressed:()=>refresh(()=>choices.clear()),child:const Text('取消全选'))]),
-      for(int i=0;i<originalWords.length;i++)ListTile(leading:Checkbox(value:choices.contains(i),onChanged:(v)=>refresh((){if(v==true){choices.add(i);}else{choices.remove(i);}})),title:Text(originalWords[i]['word'].toString()),subtitle:Text(originalWords[i]['meaning']?.toString()??'',maxLines:2,overflow:TextOverflow.ellipsis),onTap:()=>openDetail(originalWords[i]),trailing:IconButton(tooltip:'移除此候选词',icon:const Icon(Icons.close),onPressed:()async{refresh((){originalWords.removeAt(i);choices.clear();for(int n=0;n<originalWords.length;n++){choices.add(n);}});record['words']=originalWords;await persistImports();})),
+      for(int i=0;i<originalWords.length;i++)ListTile(leading:Checkbox(value:choices.contains(i),onChanged:(v)=>refresh((){if(v==true){choices.add(i);}else{choices.remove(i);}})),title:Text(originalWords[i]['word'].toString()),subtitle:Text(dictionaryMeaning(originalWords[i]['meaning']),maxLines:2,overflow:TextOverflow.ellipsis),onTap:()=>openDetail(originalWords[i]),trailing:IconButton(tooltip:'移除此候选词',icon:const Icon(Icons.close),onPressed:()async{refresh((){originalWords.removeAt(i);choices.clear();for(int n=0;n<originalWords.length;n++){choices.add(n);}});record['words']=originalWords;await persistImports();})),
       TextButton(onPressed:choices.isEmpty?null:()async{final selected=await chooseBooks({'default'});if(selected==null||selected.isEmpty||!mounted)return;for(final index in choices.toList()){if(index>=originalWords.length)continue;final r=originalWords[index];final id=idFor('card',r['word'].toString()+'|'+(r['reading']??'').toString());final old=rows[id];addCard({...r,'books':{...selected,if(old!=null)...memberships(old)}.toList(),'favorite':true,'collectedAt':DateTime.now().millisecondsSinceEpoch});}notify('已收藏匹配词条');},child:Text('收藏选中的 '+choices.length.toString()+' 个词'))
     ])))));
     record['text']=controller.text;controller.dispose();await persistImports();if(mounted)setState((){});
@@ -373,7 +366,7 @@ class _NotebookState extends State<Notebook> {
   }
   Widget card(RowData r,{bool reviewing=false})=>ListTile(
     leading:tab==2&&batchMode?Checkbox(value:batchIds.contains(r['id']),onChanged:(v)=>setState((){if(v==true){batchIds.add(r['id'].toString());}else{batchIds.remove(r['id']);}})):null,
-    title:Text(r['word']?.toString()??''),subtitle:Text([r['reading'],r['meaning']].whereType<String>().join('  '),maxLines:2,overflow:TextOverflow.ellipsis),
+    title:Text(r['word']?.toString()??''),subtitle:Text([cleanDictionaryText(r['reading']),dictionaryMeaning(r['meaning'])].where((v)=>v.isNotEmpty).join('  '),maxLines:2,overflow:TextOverflow.ellipsis),
     trailing:const Icon(Icons.chevron_right),onTap:()=>openDetail(r),onLongPress:()=>saveFromDictionary(r));
   void openAnalysis([String initial='']){
     Navigator.push(context,MaterialPageRoute(builder:(_)=>SentenceAnalysisPage(initial:initial,lookup:(v)async{
@@ -439,9 +432,16 @@ class _NotebookState extends State<Notebook> {
     for(final id in batchIds.toList()){if(rows[id]!=null)put(id,{'books':selected.toList(),'favorite':selected.isNotEmpty,'collectedAt':DateTime.now().millisecondsSinceEpoch});}
     setState((){batchIds.clear();batchMode=false;});
   }
+  Widget learningTile(IconData icon,String label,VoidCallback onTap)=>Card(clipBehavior:Clip.antiAlias,child:InkWell(onTap:onTap,child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(icon,color:Theme.of(context).colorScheme.primary),const SizedBox(width:8),Flexible(child:Text(label))])));
   Widget bookControls()=>Column(children:[
-    Row(children:[Expanded(child:DropdownButton<String>(isExpanded:true,value:wordbooks.containsKey(bookFilter)?bookFilter:'all',items:[const DropdownMenuItem(value:'all',child:Text('全部收藏')),for(final b in wordbooks.entries)DropdownMenuItem(value:b.key,child:Text(b.value+' ('+cards.where((r)=>memberships(r).contains(b.key)).length.toString()+')'))],onChanged:(v)=>setState((){bookFilter=v??'all';bookReview=false;batchIds.clear();}))),IconButton(tooltip:'创建单词本',onPressed:()=>editBook(),icon:const Icon(Icons.create_new_folder_outlined)),if(bookFilter!='all'&&bookFilter!='default')PopupMenuButton<String>(onSelected:(v){if(v=='rename'){editBook(bookFilter);}else{deleteBook(bookFilter);}},itemBuilder:(_)=>const [PopupMenuItem(value:'rename',child:Text('重命名')),PopupMenuItem(value:'delete',child:Text('删除单词本'))])]),
-    Wrap(spacing:8,children:[ChoiceChip(label:const Text('收藏时间'),selected:bookSort=='recent',onSelected:(_)=>setState(()=>bookSort='recent')),ChoiceChip(label:const Text('假名排序'),selected:bookSort=='kana',onSelected:(_)=>setState(()=>bookSort='kana')),FilterChip(label:const Text('批量管理'),selected:batchMode,onSelected:(v)=>setState((){batchMode=v;batchIds.clear();}))]),
+    Row(children:[Expanded(child:DropdownButton<String>(isExpanded:true,value:wordbooks.containsKey(bookFilter)?bookFilter:'all',items:[const DropdownMenuItem(value:'all',child:Text('全部收藏')),for(final b in wordbooks.entries)DropdownMenuItem(value:b.key,child:Text(b.value+' ('+cards.where((r)=>memberships(r).contains(b.key)).length.toString()+')'))],onChanged:(v)=>setState((){bookFilter=v??'all';bookReview=false;batchIds.clear();}))),PopupMenuButton<String>(tooltip:'排序与管理',icon:const Icon(Icons.sort),onSelected:(v){if(v=='recent'||v=='kana'){setState(()=>bookSort=v);}else if(v=='batch'){setState((){batchMode=!batchMode;batchIds.clear();});}else if(v=='new'){editBook();}else if(v=='rename'){editBook(bookFilter);}else if(v=='delete'){deleteBook(bookFilter);}},itemBuilder:(_)=>[
+      PopupMenuItem(value:'recent',child:ListTile(contentPadding:EdgeInsets.zero,leading:Icon(bookSort=='recent'?Icons.check:Icons.schedule),title:const Text('收藏时间'))),
+      PopupMenuItem(value:'kana',child:ListTile(contentPadding:EdgeInsets.zero,leading:Icon(bookSort=='kana'?Icons.check:Icons.sort_by_alpha),title:const Text('假名排序'))),
+      PopupMenuItem(value:'batch',child:Text(batchMode?'结束批量管理':'批量管理')),
+      const PopupMenuItem(value:'new',child:Text('创建单词本')),
+      if(bookFilter!='all'&&bookFilter!='default')...const [PopupMenuItem(value:'rename',child:Text('重命名')),PopupMenuItem(value:'delete',child:Text('删除单词本'))]
+    ])]),
+
     if(batchMode)TextButton(onPressed:batchIds.isEmpty?null:batchEdit,child:Text('移动 / 设置收藏分类 ('+batchIds.length.toString()+')'))
   ]);
   Future<void> clearHistory() async{
@@ -476,7 +476,7 @@ class _NotebookState extends State<Notebook> {
       ListTile(title:const Text('退出方式'),onTap:(){Navigator.pop(c);exitSettings();}),
       DropdownButton<int>(value:widget.prefs.getInt('randomCount')??10,isExpanded:true,items:[for(final n in [5,10,20,30])DropdownMenuItem(value:n,child:Text('随机推荐 '+n.toString()+' 个'))],onChanged:(n)async{if(n!=null){await widget.prefs.setInt('randomCount',n);if(c.mounted)refresh((){});loadRandom();}}),
       ListTile(title:const Text('清空本地导入记录'),subtitle:const Text('保留已收藏的单词'),onTap:(){Navigator.pop(c);deleteImports(imports.toList());}),
-      ListTile(title:const Text('开源许可与词库来源'),onTap:(){Navigator.pop(c);Navigator.push(context,MaterialPageRoute(builder:(c)=>Scaffold(appBar:AppBar(title:const Text('开源许可')),body:FutureBuilder<String>(future:rootBundle.loadString('assets/OPEN_DATA_NOTICE.md'),builder:(c,s)=>ListView(padding:const EdgeInsets.all(16),children:[TextButton(onPressed:()=>showLicensePage(context:c,applicationName:'KotobaNote',applicationVersion:'0.4.6'),child:const Text('Flutter 及依赖许可')),SelectableText(s.data??'正在读取许可说明…'),TextButton(onPressed:()async{final notice=await rootBundle.loadString('assets/learning/LICENSE.txt');if(c.mounted)showDialog<void>(context:c,builder:(d)=>AlertDialog(title:const Text('Japanese Language Data 许可'),content:SingleChildScrollView(child:SelectableText(notice)),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('关闭'))]));},child:const Text('补充学习数据完整许可'))])))));}),
+      ListTile(title:const Text('开源许可与词库来源'),onTap:(){Navigator.pop(c);Navigator.push(context,MaterialPageRoute(builder:(c)=>Scaffold(appBar:AppBar(title:const Text('开源许可')),body:FutureBuilder<String>(future:rootBundle.loadString('assets/OPEN_DATA_NOTICE.md'),builder:(c,s)=>ListView(padding:const EdgeInsets.all(16),children:[TextButton(onPressed:()=>showLicensePage(context:c,applicationName:'KotobaNote',applicationVersion:'0.4.7'),child:const Text('Flutter 及依赖许可')),SelectableText(s.data??'正在读取许可说明…'),TextButton(onPressed:()async{final notice=await rootBundle.loadString('assets/learning/LICENSE.txt');if(c.mounted)showDialog<void>(context:c,builder:(d)=>AlertDialog(title:const Text('Japanese Language Data 许可'),content:SingleChildScrollView(child:SelectableText(notice)),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('关闭'))]));},child:const Text('补充学习数据完整许可'))])))));}),
       ListTile(title:const Text('导出 JSON 备份'),subtitle:const Text('词汇、单词本、历史、识别文本；不含密钥和原始图片'),onTap:(){Navigator.pop(c);backup();}),
       ListTile(title:const Text('恢复 JSON 备份'),onTap:(){Navigator.pop(c);backup(restore:true);})
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('关闭'))])));
@@ -500,7 +500,7 @@ class _NotebookState extends State<Notebook> {
         result.addAll(rows.map((r)=>Map<String,dynamic>.from(r)));
       }
       if(!mounted)return;
-      await Navigator.push(context,MaterialPageRoute(builder:(c)=>Scaffold(appBar:AppBar(title:Text(choice=='medical'?'医疗护理日语':'JLPT '+choice+' 参考词汇')),body:ListView(children:[if(result.isEmpty)const ListTile(title:Text('此分类暂无可识别数据')),for(final r in result)ListTile(title:Text(r['word'].toString()),subtitle:Text(r['meaning'].toString(),maxLines:2,overflow:TextOverflow.ellipsis),onTap:()=>openDetail(r),trailing:IconButton(icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>saveFromDictionary(r)))]))));
+      await Navigator.push(context,MaterialPageRoute(builder:(c)=>Scaffold(appBar:AppBar(title:Text(choice=='medical'?'医疗护理日语':'JLPT '+choice+' 参考词汇')),body:ListView(children:[if(result.isEmpty)const ListTile(title:Text('此分类暂无可识别数据')),for(final r in result)ListTile(title:Text(r['word'].toString()),subtitle:Text(dictionaryMeaning(r['meaning']),maxLines:2,overflow:TextOverflow.ellipsis),onTap:()=>openDetail(r),trailing:IconButton(icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>saveFromDictionary(r)))]))));
     }catch(e){notify('专题加载失败：'+e.toString());}
   }
   Future<void> studyStats() async{
@@ -509,7 +509,7 @@ class _NotebookState extends State<Notebook> {
     await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('学习统计'),content:Column(mainAxisSize:MainAxisSize.min,children:[
       ListTile(title:const Text('已收藏'),trailing:Text(saved.length.toString())),
       ListTile(title:const Text('今日新增'),trailing:Text(saved.where((r)=>(r['collectedAt']??0)>=today).length.toString())),
-      ListTile(title:const Text('待复习'),trailing:Text(saved.where((r)=>(r['due']??0)<=now.millisecondsSinceEpoch).length.toString())),
+
       ListTile(title:const Text('今日已复习的词汇'),trailing:Text(saved.where((r)=>(r['lastReviewed']??0)>=today).length.toString())),
       ListTile(title:const Text('OCR 导入记录'),trailing:Text(imports.length.toString()))
     ]),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('关闭'))]));
@@ -555,13 +555,11 @@ class _NotebookState extends State<Notebook> {
     if(mounted)await SystemNavigator.pop();
   }
   @override Widget build(BuildContext context){
-    final now=DateTime.now().millisecondsSinceEpoch;
-    final due=cards.where((r)=>(r['due']??0)<=now).toList();
     final q=query.text.trim().toLowerCase();
     final filtered=cards.where((r)=> (tab!=2||(memberships(r).isNotEmpty&&(bookFilter=='all'||memberships(r).contains(bookFilter))&&(!bookReview||!missedOnly||r['missed']==true))) && [r['word'],r['reading'],r['meaning']].any((s)=>s.toString().toLowerCase().contains(q))).toList();
     if(tab==2){if(bookReview){filtered.shuffle();}else if(bookSort=='kana'){filtered.sort((a,b)=>(a['reading']??a['word']).toString().compareTo((b['reading']??b['word']).toString()));}else{filtered.sort((a,b)=>((b['collectedAt']??b['updated']??0) as int).compareTo((a['collectedAt']??a['updated']??0) as int));}}
     return PopScope(canPop:!Platform.isAndroid,onPopInvokedWithResult:(didPop,result){if(!didPop)requestExit();},child:Scaffold(
-      appBar:AppBar(title:Text(['KotobaNote','我的学习源','单词本','查询历史','AI 对话'][tab]),actions:[PopupMenuButton<String>(tooltip:'辞书与阅读',onSelected:(v){
+      appBar:AppBar(title:Text(['KotobaNote','我的学习源','单词本','查询历史','AI 对话'][tab]),actions:[if(tab!=4)PopupMenuButton<String>(tooltip:'辞书与阅读',onSelected:(v){
         if(v=='translate')openTranslation();
         if(v=='network')networkSettings();
         if(v=='exitmode')exitSettings();
@@ -596,29 +594,35 @@ class _NotebookState extends State<Notebook> {
         PopupMenuItem(value:'syncsettings',child:ListTile(leading:Icon(Icons.cloud_outlined),title:Text('同步设置'))),
         PopupMenuItem(value:'syncnow',child:ListTile(leading:Icon(Icons.sync),title:Text('立即同步')))
       ])]),
-      body:tab==4?SafeArea(child:ChatPanel(prefs:widget.prefs,lookup:(v)async{final found=await DictionaryStore.instance.search(v);if(mounted)openDetail(found.isEmpty?{'word':v}:found.first);},onSave:saveFromDictionary,openWeb:(name,_)=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryWebPage(name:name,uri:Uri.parse(name=='Gemini'?'https://gemini.google.com/':'https://chat.deepseek.com/')))))):GestureDetector(behavior:HitTestBehavior.translucent,onTap:()=>FocusManager.instance.primaryFocus?.unfocus(),child:SafeArea(child:Column(children:[
+      body:tab==4?SafeArea(child:ChatPanel(prefs:widget.prefs,lookup:(v)async{final found=await DictionaryStore.instance.search(v);if(mounted)openDetail(found.isEmpty?{'word':v}:found.first);},onSave:saveFromDictionary,openWeb:(name,_)=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryWebPage(name:name,uri:Uri.parse(name=='ChatGPT'?'https://chatgpt.com/':'https://chat.deepseek.com/')))))):GestureDetector(behavior:HitTestBehavior.translucent,onTap:()=>FocusManager.instance.primaryFocus?.unfocus(),child:SafeArea(child:Column(children:[
         if(syncing||busy)const LinearProgressIndicator(),
-        Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:4),child:Row(children:[Text(status,style:Theme.of(context).textTheme.bodySmall),const Spacer(),Text('待复习 '+due.length.toString(),style:Theme.of(context).textTheme.bodySmall)])),
+        if(status.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:4),child:Align(alignment:Alignment.centerLeft,child:Text(status,style:Theme.of(context).textTheme.bodySmall))),
         if(tab==0||tab==2)Padding(padding:const EdgeInsets.all(12),child:TextField(controller:query,textInputAction:TextInputAction.search,onTapOutside:(_)=>FocusManager.instance.primaryFocus?.unfocus(),onSubmitted:(_){if(tab==0){lookupHome(dismiss:true);}else{FocusManager.instance.primaryFocus?.unfocus();}},onChanged:(_){if(tab==0){scheduleLookup();}else{setState((){});}},decoration:InputDecoration(prefixIcon:IconButton(icon:const Icon(Icons.search),onPressed:(){if(tab==0){lookupHome(dismiss:true);}else{FocusManager.instance.primaryFocus?.unfocus();}}),hintText:'搜索日语、假名或中文',border:OutlineInputBorder(borderRadius:BorderRadius.circular(16))))),
         if(tab==2)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:bookControls()),
         Expanded(child:ListView(keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,padding:const EdgeInsets.fromLTRB(16,4,16,90),children:tab==0?[
           if(looking)const LinearProgressIndicator(),
           if(lookupError.isNotEmpty)Text(lookupError),
-          if(query.text.trim().isEmpty)...[const ListTile(title:Text('中日离线辞书'),subtitle:Text('输入日语、假名或中文即可查询，无需联网')),ListTile(title:Text('随机推荐 · '+randomWords.length.toString()+' 个'),trailing:IconButton(tooltip:'换一批',onPressed:loadRandom,icon:const Icon(Icons.shuffle))),for(final r in randomWords)ListTile(title:Text(r['word'].toString()),subtitle:Text([r['reading'],r['meaning']].whereType<String>().join('  '),maxLines:2,overflow:TextOverflow.ellipsis),onTap:()=>openDetail(r),trailing:IconButton(tooltip:'收藏',icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>saveFromDictionary(r)))],
+          if(query.text.trim().isEmpty)...[const ListTile(title:Text('中日离线辞书'),subtitle:Text('输入日语、假名或中文即可查询，无需联网')),ListTile(title:Text('随机推荐 · '+randomWords.length.toString()+' 个'),trailing:IconButton(tooltip:'换一批',onPressed:loadRandom,icon:const Icon(Icons.shuffle))),for(final r in randomWords)ListTile(title:Text(r['word'].toString()),subtitle:Text([cleanDictionaryText(r['reading']),dictionaryMeaning(r['meaning'])].where((v)=>v.isNotEmpty).join('  '),maxLines:2,overflow:TextOverflow.ellipsis),onTap:()=>openDetail(r),trailing:IconButton(tooltip:'收藏',icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>saveFromDictionary(r)))],
           if(query.text.trim().isNotEmpty&&!looking&&lookupError.isEmpty&&offlineResults.isEmpty)const ListTile(title:Text('未找到词条')),
           for(final r in offlineResults)card(r),
           if(query.text.trim().isNotEmpty&&!looking)ListTile(leading:const Icon(Icons.language),title:const Text('网络词典查询'),onTap:()=>openDetail({'word':query.text.trim()}))
         ]:tab==1?[
-          const Card(child:ListTile(title:Text('小红书学习源'),subtitle:Text('支持分享文案、截图识别、手动导入；链接不自动抓取正文。'))),
-          ListTile(leading:const Icon(Icons.link),title:const Text('粘贴分享文案或链接'),onTap:importShare),
-          ListTile(leading:const Icon(Icons.image_outlined),title:const Text('从相册导入截图（本地 OCR）'),onTap:()=>importContent()),
-          ...sources.map((r)=>ListTile(leading:const Icon(Icons.person_outline),title:Text(r['name']),subtitle:Text(r['link']),onTap:busy?null:()=>importContent(originLink:r['link'].toString()),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()=>put(r['id'],{'deleted':true})))),
+          GridView.count(crossAxisCount:2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),childAspectRatio:2.15,mainAxisSpacing:8,crossAxisSpacing:8,children:[
+            learningTile(Icons.image_outlined,'图片识别',()=>importContent()),
+            learningTile(Icons.content_paste,'文本导入',importShare),
+            learningTile(Icons.local_library_outlined,'本地阅读',()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>BooksPage(onSave:saveFromDictionary)))),
+            learningTile(Icons.menu_book,'语法学习',()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const GrammarPage()))),
+            learningTile(Icons.record_voice_over_outlined,'敬语学习',()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const HonorificPage()))),
+            learningTile(Icons.school_outlined,'JLPT 专题',studyTopics)
+          ]),
+          ListTile(leading:const Icon(Icons.code),title:const Text('GitHub 开源学习资源'),trailing:const Icon(Icons.chevron_right),onTap:openLearningResources),
+          const Divider(),
           ListTile(title:Text('本地导入记录 ('+imports.length.toString()+')'),trailing:TextButton(onPressed:()=>setState((){managingImports=!managingImports;selectedImports.clear();}),child:Text(managingImports?'完成':'批量管理'))),
           if(managingImports)Wrap(children:[TextButton(onPressed:()=>setState(()=>selectedImports.addAll(imports.map((r)=>r['id'].toString()))),child:const Text('全选')),TextButton(onPressed:selectedImports.isEmpty?null:()=>deleteImports(imports.where((r)=>selectedImports.contains(r['id'].toString())).toList()),child:const Text('删除选中'))]),
           for(final record in imports)ListTile(leading:managingImports?Checkbox(value:selectedImports.contains(record['id'].toString()),onChanged:(v)=>setState((){if(v==true){selectedImports.add(record['id'].toString());}else{selectedImports.remove(record['id'].toString());}})):null,title:Text(record['text']?.toString()??'',maxLines:2,overflow:TextOverflow.ellipsis),subtitle:Text(record['time']?.toString()??''),onTap:()=>showImport(record),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()=>removeImport(record)))
         ] : tab==3 ? [TextField(controller:historySearch,onChanged:(_)=>setState((){}),decoration:const InputDecoration(hintText:'搜索历史',prefixIcon:Icon(Icons.search))),TextButton(onPressed:clearHistory,child:const Text('清空历史')),if(history.isEmpty)const Center(child:Text('暂无查询历史')),for(final r in history.where((v)=>v['word'].toString().contains(historySearch.text)))ListTile(title:Text(r['word'].toString()),subtitle:Text(r['reading']?.toString()??''),onTap:()=>openDetail(r),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()async{setState(()=>history.remove(r));await widget.prefs.setString('lookupHistory',jsonEncode(history));}))]:[if(filtered.isEmpty)const Center(child:Text('暂无收藏单词')),...filtered.map((r)=>card(r,reviewing:tab==2&&bookReview))]))
       ]))),
-      floatingActionButton:tab>=3?null:FloatingActionButton.extended(onPressed:busy?null:tab==1?addSource:tab==2?()=>editBook():()=>importContent(),icon:const Icon(Icons.add),label:Text(tab==1?'添加博主':tab==2?'创建单词本':'导入内容')),
+      floatingActionButton:tab>=3?null:FloatingActionButton.extended(onPressed:busy?null:tab==2?()=>editBook():()=>importContent(),icon:const Icon(Icons.add),label:Text(tab==2?'创建单词本':'导入内容')),
       bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i){FocusManager.instance.primaryFocus?.unfocus();setState(()=>tab=i);if(i==0)lookupHome();},destinations:const [NavigationDestination(icon:Icon(Icons.explore_outlined),label:'查词'),NavigationDestination(icon:Icon(Icons.people_outline),label:'学习源'),NavigationDestination(icon:Icon(Icons.bookmark_border),label:'单词本'),NavigationDestination(icon:Icon(Icons.history),label:'历史'),NavigationDestination(icon:Icon(Icons.chat_bubble_outline),label:'AI 对话')])
     ));
   }
@@ -723,20 +727,33 @@ class _WordDetailState extends State<WordDetail>{
     if(ruby.isEmpty)Text(entry['word'].toString(),style:Theme.of(context).textTheme.headlineLarge)else Wrap(children:[for(final part in ruby)Column(mainAxisSize:MainAxisSize.min,children:[Text(part['rt']?.toString()??'',style:Theme.of(context).textTheme.labelSmall),Text(part['ruby'].toString(),style:Theme.of(context).textTheme.headlineLarge)])]),
     Row(children:[Expanded(child:selectable(entry['reading']?.toString()??'')),IconButton(tooltip:'日语发音',onPressed:()=>speakText(entry['word'].toString()),icon:const Icon(Icons.volume_up))]),
     if((entry['reading']??'').toString().isNotEmpty)Text(const KanaKit().toRomaji(entry['reading'].toString())),
-    for(final key in ['pos','jlpt','extra'])if((entry[key]??'').toString().isNotEmpty)Text({'pos':'词性','jlpt':'JLPT 参考','extra':'补充说明'}[key]!+' · '+entry[key].toString()),
+    if(posLabel(entry['pos']).isNotEmpty)Text(posLabel(entry['pos']),style:Theme.of(context).textTheme.bodyMedium),
+    if(RegExp(r'^N[1-5]$',caseSensitive:false).hasMatch(entry['jlpt']?.toString()??''))Text('JLPT '+entry['jlpt'].toString().toUpperCase()+'（参考）'),
+    if(cleanDictionaryText(entry['extra']).isNotEmpty)Text(cleanDictionaryText(entry['extra'])),
     const Divider(),const Text('中文释义',style:TextStyle(fontWeight:FontWeight.bold)),
-    selectable(entry['meaning']?.toString()??'本地暂无释义，请使用网络词典'),
+    selectable(dictionaryMeaning(entry['meaning'])),
     if(entry['origin']!=null)Text(entry['origin'].toString(),style:Theme.of(context).textTheme.bodySmall),
-    for(final field in {'pos':'词性','example':'例句','translation':'例句翻译','synonyms':'近义词','antonyms':'反义词','collocations':'常用搭配'}.entries)if((entry[field.key]??'').toString().isNotEmpty)...[const Divider(),Text(field.value,style:const TextStyle(fontWeight:FontWeight.bold)),selectable(entry[field.key].toString())],
+    for(final field in {'example':'例句','translation':'例句翻译','synonyms':'近义词','antonyms':'反义词','collocations':'常用搭配'}.entries)if(cleanDictionaryText(entry[field.key]).isNotEmpty)...[const Divider(),Text(field.value,style:const TextStyle(fontWeight:FontWeight.bold)),selectable(cleanDictionaryText(entry[field.key]))],
     if(RegExp(r'[\u3400-\u9fff]').hasMatch(entry['word'].toString()))ExpansionTile(title:const Text('汉字笔顺'),children:[Wrap(children:[for(final char in entry['word'].toString().runes.map(String.fromCharCode).where((c)=>RegExp(r'[\u3400-\u9fff]').hasMatch(c)).toSet())TextButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>KanjiStrokePage(character:char))),child:Text(char,style:const TextStyle(fontSize:28)))])]),
     if(conjugations(entry).isNotEmpty)ExpansionTile(title:const Text('动词及形容词活用（规则生成）'),children:[for(final form in conjugations(entry).entries)ListTile(title:Text(form.key),subtitle:selectable(form.value))]),
-    for(final section in enrichment.entries)ExpansionTile(title:Text(section.key),children:[for(final r in section.value)Padding(padding:const EdgeInsets.all(12),child:selectable(r.entries.where((e)=>e.value!=null&&!e.key.endsWith('_id')&&e.key!='id'&&e.key!='locale').map((e)=>e.key+': '+e.value.toString()).join('\n')))]),
-    const Divider(),const Text('网络词典',style:TextStyle(fontWeight:FontWeight.bold)),
-    ListTile(title:const Text('维基词典 · 在线释义预览'),subtitle:const Text('按需获取日语原文（CC BY-SA）'),trailing:const Icon(Icons.download_outlined),onTap:loadWiki),
+    for(final section in enrichment.entries)if(section.value.any((r)=>detailSection(section.key,r).isNotEmpty))ExpansionTile(title:Text(section.key),children:[for(final r in section.value)if(detailSection(section.key,r).isNotEmpty)Padding(padding:const EdgeInsets.all(12),child:selectable(detailSection(section.key,r)))]),
+    const Divider(),
+    ListTile(contentPadding:EdgeInsets.zero,title:const Text('网络词典'),trailing:const Icon(Icons.chevron_right),onTap:()async{
+      final selected=await showModalBottomSheet<String>(context:context,builder:(c)=>SafeArea(child:ListView(shrinkWrap:true,children:[
+        const ListTile(title:Text('选择网络词典')),
+        const Divider(height:1),
+        ListTile(title:const Text('维基词典 · 在线释义预览'),onTap:()=>Navigator.pop(c,'@preview')),
+        for(final source in widget.sources.entries)ListTile(title:Text(source.key),onTap:()=>Navigator.pop(c,source.key))
+      ])));
+      if(!mounted||selected==null)return;
+      if(selected=='@preview'){await loadWiki();return;}
+      final url=widget.sources[selected];if(url==null)return;
+      final uri=Uri.parse(url.replaceAll('{word}',Uri.encodeComponent(entry['word'].toString())));
+      await Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryWebPage(name:selected,uri:uri)));
+    }),
     if(wikiBusy)const LinearProgressIndicator(),
     if(wikiError.isNotEmpty)Text(wikiError),
-    if(wiki.isNotEmpty)...[selectable(wiki),const Text('来源：日语维基词典贡献者，CC BY-SA；节选内容。'),TextButton(onPressed:()=>launchUrl(Uri.parse('https://creativecommons.org/licenses/by-sa/4.0/'),mode:LaunchMode.externalApplication),child:const Text('许可协议'))],
-    for(final source in widget.sources.entries)ListTile(title:Text(source.key),trailing:const Icon(Icons.chevron_right),onTap:()async{final uri=Uri.parse(source.value.replaceAll('{word}',Uri.encodeComponent(entry['word'].toString())));if(context.mounted)Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryWebPage(name:source.key,uri:uri)));}),
+    if(wiki.isNotEmpty)ExpansionTile(title:const Text('维基词典释义预览'),initiallyExpanded:true,children:[selectable(wiki),const Text('来源：日语维基词典贡献者，CC BY-SA；节选内容。'),TextButton(onPressed:()=>launchUrl(Uri.parse('https://creativecommons.org/licenses/by-sa/4.0/'),mode:LaunchMode.externalApplication),child:const Text('许可协议'))]),
     const Divider(),OutlinedButton(onPressed:busy?null:()async{setState(()=>busy=true);try{final value=await widget.onAI();if(mounted)setState(()=>ai=value);}catch(e){if(mounted)setState(()=>ai=e.toString());}finally{if(mounted)setState(()=>busy=false);}},child:const Text('AI 例句、近反义词及用法解析')),
     if(busy)const LinearProgressIndicator(),if(ai.isNotEmpty)...[const Text('AI 生成内容，请核对'),selectable(ai)]
   ]));
