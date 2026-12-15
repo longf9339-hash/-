@@ -31,6 +31,7 @@ jobs:
       - run: python3 tools/build_dictionary.py
       - run: python3 tools/prepare_morphology.py
       - run: python3 tools/prepare_learning_data.py
+      - run: python3 tools/prepare_examples.py
       - run: flutter pub get
       - name: Align file_picker Android compile SDK
         run: |
@@ -126,6 +127,7 @@ jobs:
       - run: python3 tools/build_dictionary.py
       - run: python3 tools/prepare_morphology.py
       - run: python3 tools/prepare_learning_data.py
+      - run: python3 tools/prepare_examples.py
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter build ios --release --no-codesign
