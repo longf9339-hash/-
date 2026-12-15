@@ -21,6 +21,22 @@ class Notebook extends StatefulWidget {
 }
 class _NotebookState extends State<Notebook> {
   final query = TextEditingController();
+  Timer? lookupTimer;
+  int lookupRequest=0;
+  List<Entry> offlineResults=[];
+  bool looking=false;
+  String lookupError='';
+  Future<void> lookupHome({bool dismiss=false}) async {
+    if(dismiss)FocusManager.instance.primaryFocus?.unfocus();
+    lookupTimer?.cancel();final n=++lookupRequest;final term=query.text.trim();
+    setState((){looking=term.isNotEmpty;lookupError='';offlineResults=[];});
+    if(term.isEmpty)return;
+    try{final result=await DictionaryStore.instance.search(term);if(mounted&&n==lookupRequest)setState(()=>offlineResults=result);}
+    catch(e){if(mounted&&n==lookupRequest)setState(()=>lookupError='离线查询失败：$e');}
+    finally{if(mounted&&n==lookupRequest)setState(()=>looking=false);}
+  }
+  void scheduleLookup(){lookupTimer?.cancel();lookupRequest++;setState((){});lookupTimer=Timer(const Duration(milliseconds:300),()=>lookupHome());}
+
   Map<String, RowData> rows = {};
   String server = '', token = '';
   String geminiKey = '', geminiModel = '', aiProvider = 'doubao';
@@ -49,7 +65,7 @@ class _NotebookState extends State<Notebook> {
     timer = Timer.periodic(const Duration(minutes: 5), (_) => sync(quiet:true));
     if (server.isNotEmpty && token.isNotEmpty) unawaited(sync(quiet:true));
   }
-  @override void dispose(){ timer?.cancel(); pendingSync?.cancel(); translateSelection=null; query.dispose(); super.dispose(); }
+  @override void dispose(){ timer?.cancel(); pendingSync?.cancel(); lookupTimer?.cancel(); translateSelection=null; query.dispose(); super.dispose(); }
   Future<void> save() async { await widget.prefs.setString('records',jsonEncode(rows)); }
   void notify(String message) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))); }
   String idFor(String kind, String name) => kind+':'+name.trim();
@@ -300,32 +316,41 @@ class _NotebookState extends State<Notebook> {
     final filtered=cards.where((r)=> (tab!=2||(memberships(r).isNotEmpty&&(bookFilter=='all'||memberships(r).contains(bookFilter))&&(!bookReview||!missedOnly||r['missed']==true))) && [r['word'],r['reading'],r['meaning']].any((s)=>s.toString().toLowerCase().contains(q))).toList();
     if(tab==2){if(bookReview){filtered.shuffle();}else if(bookSort=='kana'){filtered.sort((a,b)=>(a['reading']??a['word']).toString().compareTo((b['reading']??b['word']).toString()));}else{filtered.sort((a,b)=>((b['collectedAt']??b['updated']??0) as int).compareTo((a['collectedAt']??a['updated']??0) as int));}}
     return Scaffold(
-      appBar:AppBar(title:Text(['ことば発見','我的学习源','单词本','今日复习'][tab]),actions:[PopupMenuButton<String>(tooltip:'辞书与阅读',onSelected:(v){
+      appBar:AppBar(title:Text(['KotobaNote','我的学习源','单词本','今日复习'][tab]),actions:[PopupMenuButton<String>(tooltip:'辞书与阅读',onSelected:(v){
         if(v=='translate')openTranslation();
+        if(v=='ai')configureAI();
+        if(v=='syncsettings')configure();
+        if(v=='syncnow')sync();
+        if(v=='ocr')importContent();
         if(v=='dictionary')Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:saveFromDictionary)));
         if(v=='books')Navigator.push(context,MaterialPageRoute(builder:(_)=>BooksPage(onSave:saveFromDictionary)));
       },itemBuilder:(_)=>const [
         PopupMenuItem(value:'translate',child:ListTile(leading:Icon(Icons.translate),title:Text('语句翻译'))),
         PopupMenuItem(value:'dictionary',child:ListTile(leading:Icon(Icons.menu_book),title:Text('离线辞书'))),
-        PopupMenuItem(value:'books',child:ListTile(leading:Icon(Icons.local_library_outlined),title:Text('EPUB 书架')))
-      ]),IconButton(tooltip:'AI 接口设置',onPressed:configureAI,icon:const Icon(Icons.auto_awesome)),IconButton(tooltip:'同步设置',onPressed:configure,icon:const Icon(Icons.cloud_outlined)),IconButton(tooltip:'立即同步',onPressed:syncing?null:()=>sync(),icon:const Icon(Icons.sync))]),
-      body:SafeArea(child:Column(children:[
+        PopupMenuItem(value:'books',child:ListTile(leading:Icon(Icons.local_library_outlined),title:Text('EPUB 书架'))),
+        PopupMenuItem(value:'ocr',child:ListTile(leading:Icon(Icons.image_outlined),title:Text('图片 OCR / 导入'))),
+        PopupMenuItem(value:'ai',child:ListTile(leading:Icon(Icons.auto_awesome),title:Text('AI 接口设置'))),
+        PopupMenuItem(value:'syncsettings',child:ListTile(leading:Icon(Icons.cloud_outlined),title:Text('同步设置'))),
+        PopupMenuItem(value:'syncnow',child:ListTile(leading:Icon(Icons.sync),title:Text('立即同步')))
+      ])]),
+      body:GestureDetector(behavior:HitTestBehavior.translucent,onTap:()=>FocusManager.instance.primaryFocus?.unfocus(),child:SafeArea(child:Column(children:[
         if(syncing||busy)const LinearProgressIndicator(),
-        if(tab==0) Padding(padding:const EdgeInsets.fromLTRB(12,8,12,0),child:Row(children:[
-          Expanded(child:OutlinedButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:saveFromDictionary))),icon:const Icon(Icons.menu_book),label:const Text('辞书'))),
-          const SizedBox(width:8),
-          Expanded(child:OutlinedButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>BooksPage(onSave:saveFromDictionary))),icon:const Icon(Icons.local_library_outlined),label:const Text('EPUB 书架')))
-        ])),
         Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:4),child:Row(children:[Text(status,style:Theme.of(context).textTheme.bodySmall),const Spacer(),Text('待复习 '+due.length.toString(),style:Theme.of(context).textTheme.bodySmall)])),
-        if(tab==0||tab==2)Padding(padding:const EdgeInsets.all(12),child:TextField(controller:query,onChanged:(_)=>setState((){}),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:'搜索日语、假名或中文',border:OutlineInputBorder(borderRadius:BorderRadius.circular(16))))),
+        if(tab==0||tab==2)Padding(padding:const EdgeInsets.all(12),child:TextField(controller:query,textInputAction:TextInputAction.search,onTapOutside:(_)=>FocusManager.instance.primaryFocus?.unfocus(),onSubmitted:(_){if(tab==0){lookupHome(dismiss:true);}else{FocusManager.instance.primaryFocus?.unfocus();}},onChanged:(_){if(tab==0){scheduleLookup();}else{setState((){});}},decoration:InputDecoration(prefixIcon:IconButton(icon:const Icon(Icons.search),onPressed:(){if(tab==0){lookupHome(dismiss:true);}else{FocusManager.instance.primaryFocus?.unfocus();}}),hintText:'搜索日语、假名或中文',border:OutlineInputBorder(borderRadius:BorderRadius.circular(16))))),
         if(tab==2)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:bookControls()),
-        Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(16,4,16,90),children:tab==1?[
+        Expanded(child:ListView(keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,padding:const EdgeInsets.fromLTRB(16,4,16,90),children:tab==0?[
+          if(looking)const LinearProgressIndicator(),
+          if(lookupError.isNotEmpty)Text(lookupError),
+          if(query.text.trim().isEmpty)const ListTile(title:Text('中日离线辞书'),subtitle:Text('输入日语、假名或中文即可查询，无需联网')),
+          if(query.text.trim().isNotEmpty&&!looking&&lookupError.isEmpty&&offlineResults.isEmpty)const ListTile(title:Text('未找到词条')),
+          for(final r in offlineResults)Card(child:ListTile(onTap:(){FocusManager.instance.primaryFocus?.unfocus();Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:saveFromDictionary,initial:r['word'].toString())));},title:Text(r['word'].toString()),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(r['reading'].toString()),learningText(r['meaning'].toString())]),trailing:IconButton(icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>saveFromDictionary(r))))
+        ]:tab==1?[
           const Card(child:ListTile(title:Text('小红书学习源'),subtitle:Text('已支持保存订阅；自动抓取等待平台授权。'))),
           ...sources.map((r)=>Card(child:ListTile(leading:const Icon(Icons.person_outline),title:Text(r['name']),subtitle:Text(r['link']),onTap:busy?null:()=>importContent(originLink:r['link'].toString()),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()=>put(r['id'],{'deleted':true})))))
         ] : tab==3 ? [if(due.isEmpty)const Center(child:Text('今天的复习已完成')),...due.take(10).map((r)=>card(r,reviewing:true))]:[if(filtered.isEmpty)const Center(child:Text('暂无学习卡片')),...filtered.map((r)=>card(r,reviewing:tab==2&&bookReview))]))
-      ])),
+      ]))),
       floatingActionButton:tab==3?null:FloatingActionButton.extended(onPressed:busy?null:tab==1?addSource:tab==2?()=>editBook():()=>importContent(),icon:const Icon(Icons.add),label:Text(tab==1?'添加博主':tab==2?'创建单词本':'导入内容')),
-      bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),destinations:const [NavigationDestination(icon:Icon(Icons.explore_outlined),label:'发现'),NavigationDestination(icon:Icon(Icons.people_outline),label:'学习源'),NavigationDestination(icon:Icon(Icons.bookmark_border),label:'单词本'),NavigationDestination(icon:Icon(Icons.school_outlined),label:'复习')])
+      bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i){FocusManager.instance.primaryFocus?.unfocus();setState(()=>tab=i);if(i==0)lookupHome();},destinations:const [NavigationDestination(icon:Icon(Icons.explore_outlined),label:'查词'),NavigationDestination(icon:Icon(Icons.people_outline),label:'学习源'),NavigationDestination(icon:Icon(Icons.bookmark_border),label:'单词本'),NavigationDestination(icon:Icon(Icons.school_outlined),label:'复习')])
     );
   }
 }
