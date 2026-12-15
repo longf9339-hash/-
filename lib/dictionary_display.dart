@@ -87,8 +87,12 @@ List<String> distinctReadings(dynamic raw,{String word=''}){
  for(final item in cleanDictionaryText(raw).split(RegExp(r'[/／、,，;；\n]+'))){
    final value=item.trim();
    if(!RegExp(r'^[\u3041-\u309f\u30a1-\u30faー・\s]+$').hasMatch(value))continue;
-   final normalized=kana.toHiragana(value);
-   if(seen.add(normalized))values.add(katakana?kana.toKatakana(normalized):normalized);
+   // Convert script without expanding the prolonged sound mark (ー).
+   final normalized=String.fromCharCodes(value.runes.map((c)=>c>=0x30a1&&c<=0x30f6?c-0x60:c));
+   final key=kana.toHiragana(normalized);
+   if(seen.add(key)){
+     values.add(katakana?String.fromCharCodes(normalized.runes.map((c)=>c>=0x3041&&c<=0x3096?c+0x60:c)):normalized);
+   }
  }
  return values;
 }
