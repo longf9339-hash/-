@@ -15,3 +15,17 @@ info=root/'ios/Runner/Info.plist'
 with info.open('rb') as f: data=plistlib.load(f)
 data['NSPhotoLibraryUsageDescription']='选择日语学习图片进行文字识别。'
 with info.open('wb') as f: plistlib.dump(data,f)
+
+# Bundle Japanese and Chinese OCR models for offline Android recognition.
+gradle=root/'android/app/build.gradle.kts'
+if gradle.exists():
+    s=gradle.read_text(encoding='utf-8')
+    if 'com.google.mlkit:text-recognition-japanese' not in s:
+        s += '\n\ndependencies {\n    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")\n    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")\n}\n'
+    gradle.write_text(s,encoding='utf-8')
+else:
+    gradle=root/'android/app/build.gradle'
+    s=gradle.read_text(encoding='utf-8')
+    if 'com.google.mlkit:text-recognition-japanese' not in s:
+        s += "\n\ndependencies {\n    implementation 'com.google.mlkit:text-recognition-japanese:16.0.1'\n    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'\n}\n"
+    gradle.write_text(s,encoding='utf-8')
