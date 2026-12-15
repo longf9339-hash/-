@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:kana_kit/kana_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -42,10 +43,10 @@ class _SentenceAnalysisPageState extends State<SentenceAnalysisPage>{
     if(error.isNotEmpty)Text(error),
     if(original.isNotEmpty)SelectableText(original),
     SwitchListTile(value:furigana,onChanged:(v)=>setState(()=>furigana=v),title:const Text('显示假名辅助')),
-    if(tokens.isNotEmpty)Wrap(spacing:5,runSpacing:8,children:[for(final t in tokens)InkWell(onTap:()=>widget.lookup(Morphology.base(t)),child:Container(padding:const EdgeInsets.symmetric(horizontal:5,vertical:4),decoration:BoxDecoration(color:Morphology.meaningful(t)?Theme.of(context).colorScheme.primaryContainer:Theme.of(context).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(6)),child:Column(mainAxisSize:MainAxisSize.min,children:[if(furigana)Text(Morphology.reading(t),style:Theme.of(context).textTheme.labelSmall),Text(t['surface_form']?.toString()??''),if(Morphology.base(t)!=t['surface_form'])Text(Morphology.base(t),style:Theme.of(context).textTheme.labelSmall)])))]),
+    if(tokens.isNotEmpty)Wrap(spacing:5,runSpacing:8,children:[for(final t in tokens)InkWell(onTap:()=>widget.lookup(Morphology.base(t)),child:Container(padding:const EdgeInsets.symmetric(horizontal:5,vertical:4),decoration:BoxDecoration(color:Morphology.meaningful(t)?Theme.of(context).colorScheme.primaryContainer:Theme.of(context).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(6)),child:Column(mainAxisSize:MainAxisSize.min,children:[if(furigana&&Morphology.reading(t).isNotEmpty&&Morphology.reading(t)!=const KanaKit().toHiragana(t['surface_form']?.toString()??''))Text(Morphology.reading(t),style:Theme.of(context).textTheme.labelSmall),Text(t['surface_form']?.toString()??''),if(Morphology.base(t)!=t['surface_form'])Text(Morphology.base(t),style:Theme.of(context).textTheme.labelSmall)])))]),
     if(original.isNotEmpty)Wrap(children:[TextButton.icon(onPressed:()=>translateSelection?.call(original),icon:const Icon(Icons.translate),label:const Text('全文翻译')),TextButton.icon(onPressed:()=>speakText(original),icon:const Icon(Icons.volume_up),label:const Text('朗读')),TextButton.icon(onPressed:()=>Clipboard.setData(ClipboardData(text:original)),icon:const Icon(Icons.copy),label:const Text('复制'))]),
     const Divider(),Text('推荐学习词汇 ('+words.length.toString()+')'),
-    for(int i=0;i<words.length;i++)CheckboxListTile(value:chosen.contains(i),onChanged:(v)=>setState((){if(v==true){chosen.add(i);}else{chosen.remove(i);}}),title:Text(words[i]['word'].toString()),subtitle:Text([cleanDictionaryText(words[i]['reading']),dictionaryMeaning(words[i]['meaning'])].where((v)=>v.isNotEmpty).join('  ')),secondary:IconButton(onPressed:()=>widget.lookup(words[i]['word'].toString()),icon:const Icon(Icons.search))),
+    for(int i=0;i<words.length;i++)CheckboxListTile(value:chosen.contains(i),onChanged:(v)=>setState((){if(v==true){chosen.add(i);}else{chosen.remove(i);}}),title:Text(words[i]['word'].toString()),subtitle:Text([preferredReading(words[i]['reading'],word:words[i]['word'].toString()),dictionaryMeaning(words[i]['meaning'])].where((v)=>v.isNotEmpty).join('  ')),secondary:IconButton(onPressed:()=>widget.lookup(words[i]['word'].toString()),icon:const Icon(Icons.search))),
     if(words.isNotEmpty)TextButton(onPressed:chosen.isEmpty?null:()async{await widget.onSave(chosen.map((i)=>words[i]).toList());},child:const Text('收藏选中词汇')),
     const Text('假名、分词及原形由 IPADIC / Kuromoji 自动分析，专有名词、错字及歧义可能需要人工核对。')
   ]));
