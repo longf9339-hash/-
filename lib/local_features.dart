@@ -1,0 +1,131 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:google_mlkit_translation/google_mlkit_translation.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:image_picker/image_picker.dart';
+import 'library.dart';
+
+final appearance=ValueNotifier<ThemeMode>(ThemeMode.system);
+final textScale=ValueNotifier<double>(1);
+final speech=FlutterTts();
+const secureStore=FlutterSecureStorage();
+Future<void> speakText(String text,{bool japanese=true}) async {
+  await speech.setLanguage(japanese?'ja-JP':'zh-CN');
+  await speech.setSpeechRate(0.45);
+  await speech.speak(text);
+}
+Future<String> translateOffline(String text,bool japanese) async {
+  final source=japanese?TranslateLanguage.japanese:TranslateLanguage.chinese;
+  final target=japanese?TranslateLanguage.chinese:TranslateLanguage.japanese;
+  final manager=OnDeviceTranslatorModelManager();
+  for(final lang in [source,target]){
+    if(!await manager.isModelDownloaded(lang.bcpCode)){
+      if(!await manager.downloadModel(lang.bcpCode,isWifiRequired:true))throw Exception('语言包下载失败，请连接 Wi-Fi 后重试');
+    }
+  }
+  final translator=OnDeviceTranslator(sourceLanguage:source,targetLanguage:target);
+  try{return await translator.translateText(text);}finally{await translator.close();}
+}
+
+class ChatPanel extends StatefulWidget {
+  final SharedPreferences prefs;
+  final void Function(String,Map<String,dynamic>?) openWeb;
+  final void Function(String) lookup;
+  final SaveEntry onSave;
+  const ChatPanel({super.key,required this.prefs,required this.openWeb,required this.lookup,required this.onSave});
+  @override State<ChatPanel> createState()=>_ChatPanelState();
+}
+class _ChatPanelState extends State<ChatPanel>{
+  final input=TextEditingController(),scroll=ScrollController();
+  final List<Map<String,dynamic>> sessions=[];
+  int active=0;
+  bool loading=false;
+  String provider='deepseek',model='deepseek-chat',endpoint='',key='',error='';
+  String? photo;
+  List<Map<String,dynamic>> get messages=>(sessions[active]['messages'] as List).cast<Map<String,dynamic>>();
+  @override void initState(){
+    super.initState();
+    try{sessions.addAll((jsonDecode(widget.prefs.getString('chatSessions')??'[]') as List).map((v)=>Map<String,dynamic>.from(v as Map)));}catch(_){}
+    if(sessions.isEmpty)sessions.add({'title':'新对话','messages':<Map<String,dynamic>>[]});
+    provider=widget.prefs.getString('chatProvider')??'deepseek';
+    model=widget.prefs.getString('chatModel')??'deepseek-chat';
+    endpoint=widget.prefs.getString('chatEndpoint')??'';
+    secureStore.read(key:'chatKey').then((v){if(mounted)setState(()=>key=v??'');}).catchError((Object e){if(mounted)setState(()=>error='无法读取安全存储，请重新设置密钥');});
+  }
+  @override void dispose(){input.dispose();scroll.dispose();super.dispose();}
+  Future<void> persist()=>widget.prefs.setString('chatSessions',jsonEncode(sessions));
+  void bottom(){WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&scroll.hasClients)scroll.jumpTo(scroll.position.maxScrollExtent);});}
+  Future<void> settings() async{
+    String p=provider,k=key,m=model,u=endpoint;
+    final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,refresh)=>AlertDialog(title:const Text('AI 对话模型设置'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      DropdownButton<String>(value:p,isExpanded:true,items:const [DropdownMenuItem(value:'deepseek',child:Text('DeepSeek')),DropdownMenuItem(value:'doubao',child:Text('豆包 / 火山方舟')),DropdownMenuItem(value:'gemini',child:Text('Gemini')),DropdownMenuItem(value:'custom',child:Text('OpenAI 兼容接口'))],onChanged:(v){if(v!=null)refresh((){p=v;k='';m=v=='deepseek'?'deepseek-chat':'';});}),
+      TextFormField(key:ValueKey(p+'model'),initialValue:m,onChanged:(v)=>m=v,decoration:const InputDecoration(labelText:'模型 ID')),
+      TextFormField(key:ValueKey(p+'key'),initialValue:k,onChanged:(v)=>k=v,obscureText:true,decoration:const InputDecoration(labelText:'API Key')),
+      if(p=='custom')TextFormField(initialValue:u,onChanged:(v)=>u=v,decoration:const InputDecoration(labelText:'完整 HTTPS chat/completions 地址')),
+      const Text('密钥保存于系统安全存储；发送的对话及图片将传输至选定模型服务商。')
+    ])),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('保存'))])));
+    if(ok!=true||!mounted)return;
+    final uri=Uri.tryParse(u.trim());
+    if(m.trim().isEmpty||(p=='custom'&&(uri?.scheme!='https'||uri!.host.isEmpty||uri.userInfo.isNotEmpty))){setState(()=>error='请填写有效模型及 HTTPS 接口');return;}
+    try{await secureStore.write(key:'chatKey',value:k.trim());}catch(e){if(mounted)setState(()=>error='安全存储失败，未保存密钥：'+e.toString());return;}
+    await widget.prefs.setString('chatProvider',p);await widget.prefs.setString('chatModel',m.trim());await widget.prefs.setString('chatEndpoint',u.trim());
+    if(mounted)setState((){provider=p;key=k.trim();model=m.trim();endpoint=u.trim();error='';});
+  }
+  Future<void> send({bool retry=false}) async{
+    if(loading)return;
+    if(key.isEmpty){await settings();return;}
+    final value=input.text.trim();
+    if(!retry&&value.isEmpty&&photo==null)return;
+    if(retry&&messages.isEmpty)return;
+    final image=retry?null:photo;
+    if(!retry){
+      if(messages.isEmpty)sessions[active]['title']=value.isEmpty?'图片对话':String.fromCharCodes(value.runes.take(22));
+      messages.add({'role':'user','content':value.isEmpty?'请解释这张图片中的日语内容。':value});
+      input.clear();
+    }else if(messages.last['role']=='assistant'){messages.removeLast();}
+    setState((){loading=true;error='';photo=null;});bottom();
+    await persist();
+    try{
+      final contextMessages=messages.skip(messages.length>40?messages.length-40:0).map((m)=>{'role':m['role'],'content':m['content']}).toList();
+      final system='你是中日语言学习助手。用简体中文解释日语，给出自然例句。';
+      String? base64Image;
+      if(image!=null)base64Image=image;
+      final mime=base64Image?.startsWith('iVBOR')==true?'image/png':'image/jpeg';
+      late http.Response response;
+      if(provider=='gemini'){
+        final contents=contextMessages.map((m)=>{'role':m['role']=='assistant'?'model':'user','parts':<Map<String,dynamic>>[{'text':m['content']}] }).toList();
+        if(base64Image!=null)contents.last['parts'] is List ? (contents.last['parts'] as List).add({'inline_data':{'mime_type':mime,'data':base64Image}}):null;
+        response=await http.post(Uri.https('generativelanguage.googleapis.com','/v1beta/models/'+model+':generateContent'),headers:{'x-goog-api-key':key,'Content-Type':'application/json'},body:jsonEncode({'system_instruction':{'parts':[{'text':system}]},'contents':contents})).timeout(const Duration(seconds:120));
+      }else{
+        final uri=provider=='deepseek'?Uri.https('api.deepseek.com','/chat/completions'):provider=='doubao'?Uri.https('ark.cn-beijing.volces.com','/api/v3/chat/completions'):Uri.parse(endpoint);
+        final req=<Map<String,dynamic>>[{'role':'system','content':system},...contextMessages];
+        if(base64Image!=null)req.last['content']=[{'type':'text','text':req.last['content']},{'type':'image_url','image_url':{'url':'data:'+mime+';base64,'+base64Image}}];
+        response=await http.post(uri,headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json'},body:jsonEncode({'model':model,'messages':req,'stream':false})).timeout(const Duration(seconds:120));
+      }
+      if(response.statusCode!=200)throw Exception('服务返回 HTTP '+response.statusCode.toString()+'，请检查模型、密钥、额度及图片支持情况');
+      final result=jsonDecode(response.body) as Map;
+      final answer=provider=='gemini'?(result['candidates'][0]['content']['parts'] as List).where((p)=>p['thought']!=true).map((p)=>p['text']??'').join('\n'):result['choices'][0]['message']['content']?.toString()??'';
+      if(answer.trim().isEmpty)throw Exception('模型未返回文字');
+      messages.add({'role':'assistant','content':answer});await persist();
+    }catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>loading=false);bottom();}
+  }
+  @override Widget build(BuildContext context)=>Column(children:[
+    Row(children:[Expanded(child:Text(provider+' · '+model,overflow:TextOverflow.ellipsis)),IconButton(tooltip:'模型设置',onPressed:loading?null:settings,icon:const Icon(Icons.settings_outlined)),IconButton(tooltip:'新对话',onPressed:loading?null:(){setState((){sessions.add({'title':'新对话','messages':<Map<String,dynamic>>[]});active=sessions.length-1;error='';});persist();},icon:const Icon(Icons.add)),PopupMenuButton<int>(tooltip:'会话历史',enabled:!loading,onSelected:(v){setState((){active=v;error='';});bottom();},itemBuilder:(_)=>[for(var i=0;i<sessions.length;i++)PopupMenuItem(value:i,child:Text(sessions[i]['title'].toString()))])]),
+    Wrap(children:[TextButton(onPressed:()=>widget.openWeb('DeepSeek',null),child:const Text('DeepSeek 网页版')),TextButton(onPressed:()=>widget.openWeb('Gemini',null),child:const Text('Gemini 网页版'))]),
+    Expanded(child:ListView(controller:scroll,padding:const EdgeInsets.all(10),children:[
+      for(final m in messages)Align(alignment:m['role']=='user'?Alignment.centerRight:Alignment.centerLeft,child:Container(margin:const EdgeInsets.symmetric(vertical:6),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:m['role']=='user'?Theme.of(context).colorScheme.primaryContainer:Theme.of(context).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(14)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        SelectableText(m['content'].toString(),contextMenuBuilder:(c,state){final selection=state.textEditingValue.selection;final v=selection.isValid&&!selection.isCollapsed?selection.textInside(state.textEditingValue.text):'';return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[...state.contextMenuButtonItems,if(v.isNotEmpty)ContextMenuButtonItem(label:'查词',onPressed:(){ContextMenuController.removeAny();widget.lookup(v);}),if(v.isNotEmpty)ContextMenuButtonItem(label:'收藏',onPressed:(){ContextMenuController.removeAny();widget.onSave({'word':v});})]);}),
+        if(m['role']=='assistant')Wrap(children:[IconButton(tooltip:'复制',onPressed:()=>Clipboard.setData(ClipboardData(text:m['content'].toString())),icon:const Icon(Icons.copy,size:18)),IconButton(tooltip:'朗读',onPressed:()=>speakText(m['content'].toString(),japanese:false),icon:const Icon(Icons.volume_up,size:18))])
+      ]))) ,
+      if(loading)const LinearProgressIndicator(),if(error.isNotEmpty)Text(error),
+      if(!loading&&messages.isNotEmpty)TextButton(onPressed:()=>send(retry:true),child:const Text('重新生成'))
+    ])),
+    if(photo!=null)ListTile(title:const Text('已附加图片（发送后不会保存在聊天历史中）'),trailing:IconButton(onPressed:()=>setState(()=>photo=null),icon:const Icon(Icons.close))),
+    Row(children:[IconButton(tooltip:'附加图片',onPressed:loading?null:()async{try{final image=await ImagePicker().pickImage(source:ImageSource.gallery,maxWidth:1280);if(image==null)return;final bytes=await image.readAsBytes();if(bytes.length>4*1024*1024)throw Exception('请选择小于4MB的图片');if(mounted)setState(()=>photo=base64Encode(bytes));}catch(e){if(mounted)setState(()=>error=e.toString());}},icon:const Icon(Icons.add_photo_alternate_outlined)),Expanded(child:TextField(controller:input,minLines:1,maxLines:4,decoration:const InputDecoration(hintText:'输入问题…'),onSubmitted:(_)=>send())),IconButton(onPressed:loading?null:()=>send(),icon:const Icon(Icons.send))])
+  ]);
+}
