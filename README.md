@@ -1,0 +1,43 @@
+# KotobaNote / ことばノート · 0.2.0
+安卓和 iOS 共用 Flutter 源码，蓝色 Material 3。个人使用原型，非正式生产服务。
+
+## 功能
+- 发现、学习源、单词本、复习：本地保存，添加/删除博主、收藏、搜索、手动导入、间隔复习。
+- 中日文图片识别：一次选择最多十张图片，支持横排/竖排模式；通过自有 HTTPS 后端调用开源 Tesseract。OCR 结果可以修改后再生成学习卡片。
+- AI：默认使用本地 Ollama + Qwen2.5 7B，提取日语词汇、假名、中文释义、原创例句；可在卡片上选择日常、职场、医院、朋友聊天，生成三条例句及翻译。可切换为 OpenAI API（单独计费）。不内置密钥，不通过 ChatGPT 网页绕过收费。
+- 同步：两端输入相同 HTTPS 地址和个人密钥；前台每五分钟或手动同步，SQLite 最后修改时间合并、删除墓碑。没有正式多用户登录；设备时钟差异或同时修改同一记录可能覆盖。密钥保存在本机偏好设置，仅用于个人测试。
+- 小红书学习源：目前仅订阅保存和合法手动导入；未取得自动抓取授权，不提供虚假同步结果。只有获得合规数据访问方式后才能实现自动拉取及后台通知。
+
+## Windows 运行与云编译
+安装 Flutter、Python 3.10+、Android SDK，项目根目录执行：
+```
+python bootstrap.py
+flutter pub get
+flutter run
+```
+苹果编译需要 macOS/Xcode；GitHub Actions 配置同时构建 APK 和未签名 iOS .app 压缩包。未签名包无法直接安装，需要签名。
+
+## OCR + 免费本地 AI 后端
+1. 安装 [Ollama](https://ollama.com/download) 并运行 `ollama pull qwen2.5:7b`。模型运行需要内存和算力；没有按 token 计费，但主机、电力、托管不一定免费。Ollama 应只监听本地。
+2. 安装 Tesseract 及语言包 `jpn`, `jpn_vert`, `chi_sim`, `chi_sim_vert`, `eng`，确保 `tesseract` 在 PATH。Debian/Ubuntu 可用：
+```
+sudo apt install tesseract-ocr tesseract-ocr-jpn tesseract-ocr-jpn-vert tesseract-ocr-chi-sim tesseract-ocr-chi-sim-vert tesseract-ocr-eng
+```
+3. Windows PowerShell 中设置一个随机的个人同步密钥，并启动服务：
+```powershell
+$env:KOTOBA_TOKEN = (python -c "import secrets; print(secrets.token_urlsafe(48))")
+$env:KOTOBA_TOKEN
+python backend/server.py
+```
+保存好密钥，下次启动使用相同密钥。Linux/macOS 使用 `export KOTOBA_TOKEN=...`。默认监听 127.0.0.1:8080。为手机配置可信 HTTPS 反向代理，限制请求频率及访问；不要直接暴露 Python 或 Ollama 端口。模型慢时代理超时应适当延长。服务可配置 `KOTOBA_DB`、`PORT`、`OLLAMA_URL`、`OLLAMA_MODEL`。保持数据库备份。
+4. 手机云朵按钮输入 HTTPS 地址与同步密钥；从发现页导入图片并检查 OCR，勾选 AI 提取，生成卡片。卡片上的 AI 场景造句可继续生成例句。仅导入自己有权处理的内容。
+
+切换 OpenAI：服务端设置 `AI_PROVIDER=openai`、`OPENAI_API_KEY`、`OPENAI_MODEL`（支持 JSON mode 的模型）。API 密钥不应进入手机或 Git 仓库。此时文本会发给 OpenAI，API 费用与 ChatGPT 订阅独立。默认 Ollama 模式无需 OpenAI 密钥。
+
+Dockerfile 可构建 OCR 服务容器；容器运行时需设置 `KOTOBA_BIND=0.0.0.0`、映射到主机回环地址、配置可达的私有 Ollama 地址与持久化数据库，另配 HTTPS 代理。
+
+## 构建
+Actions → Build mobile prototype → Run workflow；下载 Artifacts。请勿将个人密钥、数据库提交到公开仓库。
+
+## 验证范围
+`python -m unittest discover -s backend -v`：四项后端单元测试（同步合并、Ollama 响应解析、例句解析、输入校验）；AI 测试使用模拟响应。交付环境已实际用 Tesseract 成功识别一张合成中日文图片，尚未测复杂真实截图和竖排质量。未安装 Flutter/Ollama，未编译或运行手机端、未实测 AI 模型、未部署 HTTPS 服务或验证双端联网。不要把源码当成已上线的应用。
