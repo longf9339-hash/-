@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dictionary_display.dart';
+import 'yomitan_import.dart';
+import 'package:flutter/foundation.dart';
 import 'morphology.dart';
 import 'package:kana_kit/kana_kit.dart';
 import 'dart:convert';
@@ -29,7 +31,7 @@ class DictionaryStore {
   Future<Database> _openBuiltin() async {
     final dir=await getDatabasesPath();
     await Directory(dir).create(recursive:true);
-    final file=File('$dir/kotoba_zh_v9.sqlite');
+    final file=File('$dir/kotoba_zh_v10.sqlite');
     if(!await file.exists()){
       final asset=await rootBundle.load('assets/dictionary.sqlite');
       final tmp=File(file.path+'.tmp');
@@ -57,7 +59,9 @@ class DictionaryStore {
     final results=await db.rawQuery("SELECT e.* FROM entries e JOIN (SELECT entry_id, MIN(CASE WHEN form=? THEN 0 ELSE 1 END) AS rank FROM forms WHERE form LIKE ? ESCAPE '\\' GROUP BY entry_id ORDER BY rank LIMIT 200) f ON e.rowid=f.entry_id ORDER BY f.rank, CASE WHEN e.origin LIKE 'Tomoshi%' THEN 0 ELSE 1 END,length(e.word) LIMIT 80",[q,'$p%']);
     final zh=await db.rawQuery("SELECT * FROM entries WHERE meaning LIKE ? ESCAPE '\\' LIMIT 40",['%$p%']);
     final out=<Entry>[], seen=<String>{};
-    for(final r in [...results,...mine,...zh]){
+    final combined=[...results,...mine,...zh];
+    combined.sort((a,b){int rank(Map<String,Object?> r)=>r['word']==q||r['reading']==q||distinctReadings(r['reading'],word:r['word']?.toString()??'').contains(q)?0:1;return rank(a).compareTo(rank(b));});
+    for(final r in combined){
       final id=[r['origin'],r['word'],r['reading'],r['meaning']].join('\u0000');
       if(seen.add(id))out.add(Map<String,dynamic>.from(r));
     }
@@ -278,12 +282,26 @@ class _DictionaryPageState extends State<DictionaryPage>{
   Future<void> importWords() async {
     setState(()=>working=true);
     try{
-      final picked=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json','tsv','txt'],withData:false);
+      final picked=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json','tsv','txt','zip'],withData:false);
       if(picked==null)return;
       final f=picked.files.single;
       if(f.size>50*1024*1024||f.path==null)throw Exception('请选择 50 MB 以内的本地词库');
-      final entries=DictionaryStore.parse(await File(f.path!).readAsString(),(f.extension??'').toLowerCase());
-      await store.insert('自定义 · '+f.name,entries);
+      final extension=(f.extension??'').toLowerCase();
+      late List<Entry> entries;
+      String origin='自定义 · '+f.name;
+      if(extension=='zip'){
+        final parsed=await compute(parseYomitan,await File(f.path!).readAsBytes());
+        entries=(parsed['entries'] as List).cast<Entry>();
+        origin='Yomitan · '+parsed['title'].toString()+' · '+f.name;
+      }else{
+        entries=DictionaryStore.parse(await File(f.path!).readAsString(),extension);
+      }
+      if(!mounted)return;
+      if(extension=='zip'){
+        final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('导入 Yomitan 词库？'),content:Text(origin+'\n'+entries.length.toString()+' 条文本词汇。仅导入有权使用的词库；图片、音频及专用元数据不导入。'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('导入'))]));
+        if(yes!=true)return;
+      }
+      await store.insert(origin,entries);
       message('已处理 '+entries.length.toString()+' 条词汇，重复词条自动覆盖');
       await search();
     }catch(e){message('导入失败：$e');}finally{if(mounted)setState(()=>working=false);}
@@ -348,7 +366,7 @@ class _DictionaryPageState extends State<DictionaryPage>{
           ]);
         }),const SizedBox(height:8),Text(r['origin'].toString(),style:Theme.of(context).textTheme.bodySmall)
         ])))),
-        const Padding(padding:EdgeInsets.all(8),child:Text('KotobaNote 中文基础词库 · 支持自定义中日词库。')),
+        const Padding(padding:EdgeInsets.all(8),child:Text('支持本地 JSON、TSV、TXT 和 Yomitan v3 ZIP 文本词库。')),
         Align(alignment:Alignment.centerLeft,child:TextButton(onPressed:()=>launchUrl(Uri.parse('https://www.edrdg.org/edrdg/licence.html'),mode:LaunchMode.externalApplication),child:const Text('辞书许可与来源')))
       ]))
     ])));
