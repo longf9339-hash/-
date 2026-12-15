@@ -18,9 +18,17 @@ final textScale=ValueNotifier<double>(1);
 final speech=FlutterTts();
 const secureStore=FlutterSecureStorage();
 Future<void> speakText(String text,{bool japanese=true}) async {
-  await speech.setLanguage(japanese?'ja-JP':'zh-CN');
+  final value=text.trim();
+  if(value.isEmpty)return;
+  final language=japanese?'ja-JP':'zh-CN';
+  await speech.stop();
+  if(await speech.isLanguageAvailable(language)!=true){
+    debugPrint('TTS language unavailable: '+language);
+    return;
+  }
+  await speech.setLanguage(language);
   await speech.setSpeechRate(0.45);
-  await speech.speak(text);
+  await speech.speak(value);
 }
 Future<String> translateOffline(String text,bool japanese) async {
   final source=japanese?TranslateLanguage.japanese:TranslateLanguage.chinese;
