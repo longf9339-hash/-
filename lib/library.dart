@@ -81,7 +81,7 @@ class DictionaryStore {
     return true;
   }
   Future<List<Entry>> extractWords(String text,{int limit=100,bool full=false}) async {
-    text=text.replaceAll(RegExp(r'https?://\S+|[@#＠＃][^\s]+'),' ').replaceAll(RegExp(r'^\s*(?:小红书|小紅書|フォロー|いいね|点赞|关注|复制链接|打开APP)[\s\d:：]*,' ');
+    text=text.replaceAll(RegExp(r'https?://\S+|[@#＠＃][^\s]+'),' ').replaceAll(RegExp(r'^\s*(?:小红书|小紅書|フォロー|いいね|点赞|关注|复制链接|打开APP)[\s\d:：]*$',multiLine:true),' ');
     final db=await builtin();
     if(!full){
       try{
