@@ -887,8 +887,8 @@ class _WordDetailState extends State<WordDetail>{
             sourceNote:legacyVocabularyNote,
             initialWord:entry['word'].toString(),
             initialReading:preferredReading(entry['reading'],word:entry['word'].toString()),
-            onSelection:(v)async{widget.onLookup(v);}
-          ))))
+            onSelection:(v)async{widget.onLookup(v);},
+          ))),
         )
       ]
     ),
