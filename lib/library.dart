@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 typedef Entry = Map<String,dynamic>;
 typedef SaveEntry = void Function(Entry entry);
+void Function(String)? translateSelection;
 
 class DictionaryStore {
   static final DictionaryStore instance = DictionaryStore._();
@@ -24,7 +25,7 @@ class DictionaryStore {
   Future<Database> _openBuiltin() async {
     final dir=await getDatabasesPath();
     await Directory(dir).create(recursive:true);
-    final file=File('$dir/kotoba_zh_v4.sqlite');
+    final file=File('$dir/kotoba_zh_v5.sqlite');
     if(!await file.exists()){
       final asset=await rootBundle.load('assets/dictionary.sqlite');
       final tmp=File(file.path+'.tmp');
@@ -48,8 +49,8 @@ class DictionaryStore {
     final customDb=await custom();
     final mine=await customDb.rawQuery("SELECT * FROM custom WHERE word LIKE ? ESCAPE '\\' OR reading LIKE ? ESCAPE '\\' OR meaning LIKE ? ESCAPE '\\' ORDER BY CASE WHEN word=? OR reading=? THEN 0 ELSE 1 END, length(word) LIMIT 60",['$p%','$p%','%$p%',q,q]);
     final db=await builtin();
-    final results=await db.rawQuery("SELECT e.word,e.reading,e.meaning,e.origin FROM entries e JOIN (SELECT entry_id, MIN(CASE WHEN form=? THEN 0 ELSE 1 END) AS rank FROM forms WHERE form LIKE ? ESCAPE '\\' GROUP BY entry_id ORDER BY rank LIMIT 200) f ON e.rowid=f.entry_id ORDER BY f.rank, CASE WHEN e.origin LIKE 'KotobaNote%' THEN 0 ELSE 1 END,length(e.word) LIMIT 80",[q,'$p%']);
-    final zh=await db.rawQuery("SELECT word,reading,meaning,origin FROM entries WHERE origin LIKE 'KotobaNote%' AND meaning LIKE ? ESCAPE '\\' LIMIT 40",['%$p%']);
+    final results=await db.rawQuery("SELECT e.word,e.reading,e.meaning,e.origin FROM entries e JOIN (SELECT entry_id, MIN(CASE WHEN form=? THEN 0 ELSE 1 END) AS rank FROM forms WHERE form LIKE ? ESCAPE '\\' GROUP BY entry_id ORDER BY rank LIMIT 200) f ON e.rowid=f.entry_id ORDER BY f.rank, CASE WHEN e.origin LIKE 'Tomoshi%' THEN 0 ELSE 1 END,length(e.word) LIMIT 80",[q,'$p%']);
+    final zh=await db.rawQuery("SELECT word,reading,meaning,origin FROM entries WHERE meaning LIKE ? ESCAPE '\\' LIMIT 40",['%$p%']);
     final out=<Entry>[], seen=<String>{};
     for(final r in [...mine,...zh,...results]){
       final id=[r['origin'],r['word'],r['reading'],r['meaning']].join('\u0000');
@@ -190,7 +191,15 @@ class _DictionaryPageState extends State<DictionaryPage>{
         ...results.map((r)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(children:[Expanded(child:Text(r['word'].toString(),style:Theme.of(context).textTheme.titleLarge)),IconButton(tooltip:'加入单词本',onPressed:()=>widget.onSave(r),icon:const Icon(Icons.bookmark_add_outlined))]),
           if((r['reading']??'').toString().isNotEmpty)Text(r['reading'].toString(),style:TextStyle(color:Theme.of(context).colorScheme.primary)),
-          const SizedBox(height:6),SelectableText(r['meaning'].toString()),const SizedBox(height:8),Text(r['origin'].toString(),style:Theme.of(context).textTheme.bodySmall)
+          const SizedBox(height:6),SelectableText(r['meaning'].toString(),contextMenuBuilder:(c,state){
+          final sel=state.textEditingValue.selection;
+          final selected=sel.isValid&&!sel.isCollapsed?sel.textInside(state.textEditingValue.text):'';
+          return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[
+            ...state.contextMenuButtonItems,
+            if(selected.isNotEmpty)ContextMenuButtonItem(label:'翻译',onPressed:(){ContextMenuController.removeAny();translateSelection?.call(selected);}),
+            if(selected.isNotEmpty)ContextMenuButtonItem(label:'查辞书',onPressed:(){ContextMenuController.removeAny();Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:widget.onSave,initial:selected)));})
+          ]);
+        }),const SizedBox(height:8),Text(r['origin'].toString(),style:Theme.of(context).textTheme.bodySmall)
         ])))),
         const Padding(padding:EdgeInsets.all(8),child:Text('KotobaNote 中文基础词库 · 支持自定义中日词库。')),
         Align(alignment:Alignment.centerLeft,child:TextButton(onPressed:()=>launchUrl(Uri.parse('https://www.edrdg.org/edrdg/licence.html'),mode:LaunchMode.externalApplication),child:const Text('辞书许可与来源')))
@@ -349,6 +358,7 @@ class _ReaderPageState extends State<ReaderPage>{
         final selected=sel.isValid&&!sel.isCollapsed&&sel.start>=0&&sel.end<=text.length?sel.textInside(text):'';
         return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[
           ...state.contextMenuButtonItems,
+          if(selected.trim().isNotEmpty)ContextMenuButtonItem(label:'翻译',onPressed:(){ContextMenuController.removeAny();translateSelection?.call(selected);}),
           if(selected.trim().isNotEmpty&&selected.length<=200)ContextMenuButtonItem(label:'查辞书',onPressed:(){ContextMenuController.removeAny();lookup(selected);})
         ]);
       }))),
