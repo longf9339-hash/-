@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:fsrs/fsrs.dart' as fsrs;
-import 'package:kana_kit/kana_kit.dart';
 import 'local_features.dart';
 import 'learning_tools.dart';
 import 'dictionary_display.dart';
+import 'example_section.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -365,7 +365,7 @@ class _NotebookState extends State<Notebook> {
   }
   Widget card(RowData r,{bool reviewing=false})=>ListTile(
     leading:tab==2&&batchMode?Checkbox(value:batchIds.contains(r['id']),onChanged:(v)=>setState((){if(v==true){batchIds.add(r['id'].toString());}else{batchIds.remove(r['id']);}})):null,
-    title:Text(r['word']?.toString()??''),subtitle:Text([cleanDictionaryText(r['reading']),dictionaryMeaning(r['meaning'])].where((v)=>v.isNotEmpty).join('  '),maxLines:2,overflow:TextOverflow.ellipsis),
+    title:Text(r['word']?.toString()??''),subtitle:Text([preferredReading(r['reading'],word:r['word'].toString()),dictionaryMeaning(r['meaning'])].where((v)=>v.isNotEmpty).join('  '),maxLines:2,overflow:TextOverflow.ellipsis),
     trailing:const Icon(Icons.chevron_right),onTap:()=>openDetail(r),onLongPress:()=>saveFromDictionary(r));
   void openAnalysis([String initial='']){
     Navigator.push(context,MaterialPageRoute(builder:(_)=>SentenceAnalysisPage(initial:initial,lookup:(v)async{
@@ -475,7 +475,7 @@ class _NotebookState extends State<Notebook> {
       ListTile(title:const Text('退出方式'),onTap:(){Navigator.pop(c);exitSettings();}),
       DropdownButton<int>(value:widget.prefs.getInt('randomCount')??10,isExpanded:true,items:[for(final n in [5,10,20,30])DropdownMenuItem(value:n,child:Text('随机推荐 '+n.toString()+' 个'))],onChanged:(n)async{if(n!=null){await widget.prefs.setInt('randomCount',n);if(c.mounted)refresh((){});loadRandom();}}),
       ListTile(title:const Text('清空本地导入记录'),subtitle:const Text('保留已收藏的单词'),onTap:(){Navigator.pop(c);deleteImports(imports.toList());}),
-      ListTile(title:const Text('开源许可与词库来源'),onTap:(){Navigator.pop(c);Navigator.push(context,MaterialPageRoute(builder:(c)=>Scaffold(appBar:AppBar(title:const Text('开源许可')),body:FutureBuilder<String>(future:rootBundle.loadString('assets/OPEN_DATA_NOTICE.md'),builder:(c,s)=>ListView(padding:const EdgeInsets.all(16),children:[TextButton(onPressed:()=>showLicensePage(context:c,applicationName:'KotobaNote',applicationVersion:'0.4.7'),child:const Text('Flutter 及依赖许可')),SelectableText(s.data??'正在读取许可说明…'),TextButton(onPressed:()async{final notice=await rootBundle.loadString('assets/learning/LICENSE.txt');if(c.mounted)showDialog<void>(context:c,builder:(d)=>AlertDialog(title:const Text('Japanese Language Data 许可'),content:SingleChildScrollView(child:SelectableText(notice)),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('关闭'))]));},child:const Text('补充学习数据完整许可'))])))));}),
+      ListTile(title:const Text('开源许可与词库来源'),onTap:(){Navigator.pop(c);Navigator.push(context,MaterialPageRoute(builder:(c)=>Scaffold(appBar:AppBar(title:const Text('开源许可')),body:FutureBuilder<String>(future:rootBundle.loadString('assets/OPEN_DATA_NOTICE.md'),builder:(c,s)=>ListView(padding:const EdgeInsets.all(16),children:[TextButton(onPressed:()=>showLicensePage(context:c,applicationName:'KotobaNote',applicationVersion:'0.4.8'),child:const Text('Flutter 及依赖许可')),SelectableText(s.data??'正在读取许可说明…'),TextButton(onPressed:()async{final notice=await rootBundle.loadString('assets/learning/LICENSE.txt');if(c.mounted)showDialog<void>(context:c,builder:(d)=>AlertDialog(title:const Text('Japanese Language Data 许可'),content:SingleChildScrollView(child:SelectableText(notice)),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('关闭'))]));},child:const Text('补充学习数据完整许可'))])))));}),
       ListTile(title:const Text('导出 JSON 备份'),subtitle:const Text('词汇、单词本、历史、识别文本；不含密钥和原始图片'),onTap:(){Navigator.pop(c);backup();}),
       ListTile(title:const Text('恢复 JSON 备份'),onTap:(){Navigator.pop(c);backup(restore:true);})
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('关闭'))])));
@@ -522,7 +522,7 @@ class _NotebookState extends State<Notebook> {
     await showDialog<void>(context:context,builder:(c)=>StatefulBuilder(builder:(c,refresh){
       if(index>=due.length)return AlertDialog(title:const Text('本轮复习完成'),content:Text('已复习 '+index.toString()+' 个词'),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('完成'))]);
       final r=due[index];
-      return AlertDialog(title:Text(r['word'].toString()),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[Text((index+1).toString()+' / '+due.length.toString()),if(reveal)...[Text(cleanDictionaryText(r['reading'])),Text(dictionaryMeaning(r['meaning']))]else TextButton(onPressed:()=>refresh(()=>reveal=true),child:const Text('查看释义'))])),actions:[if(reveal)for(final rating in fsrs.Rating.values)TextButton(onPressed:(){
+      return AlertDialog(title:Text(r['word'].toString()),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[Text((index+1).toString()+' / '+due.length.toString()),if(reveal)...[Text(preferredReading(r['reading'],word:r['word'].toString())),Text(dictionaryMeaning(r['meaning']))]else TextButton(onPressed:()=>refresh(()=>reveal=true),child:const Text('查看释义'))])),actions:[if(reveal)for(final rating in fsrs.Rating.values)TextButton(onPressed:(){
         final prior=r['fsrs'];
         final previousCard=prior is Map?fsrs.Card.fromMap(Map<String,dynamic>.from(prior)):fsrs.Card(cardId:DateTime.now().microsecondsSinceEpoch);
         final (:card,reviewLog: _)=scheduler.reviewCard(previousCard,rating);
@@ -563,32 +563,14 @@ class _NotebookState extends State<Notebook> {
         if(v=='network')networkSettings();
         if(v=='exitmode')exitSettings();
         if(v=='localsettings')localSettings();
-        if(v=='studyreview')studyReview();
-        if(v=='studystats')studyStats();
-        if(v=='studytopics')studyTopics();
-        if(v=='analysis')openAnalysis(query.text);
-        if(v=='grammar')Navigator.push(context,MaterialPageRoute(builder:(_)=>const GrammarPage()));
-        if(v=='honorific')Navigator.push(context,MaterialPageRoute(builder:(_)=>const HonorificPage()));
         if(v=='ai')configureAI();
         if(v=='syncsettings')configure();
         if(v=='syncnow')sync();
-        if(v=='ocr')importContent();
-        if(v=='dictionary')Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:saveFromDictionary)));
-        if(v=='books')Navigator.push(context,MaterialPageRoute(builder:(_)=>BooksPage(onSave:saveFromDictionary)));
       },itemBuilder:(_)=>const [
-        PopupMenuItem(value:'analysis',child:ListTile(leading:Icon(Icons.segment),title:Text('离线句子分析 / 假名'))),
-        PopupMenuItem(value:'grammar',child:ListTile(leading:Icon(Icons.menu_book),title:Text('离线语法学习'))),
-        PopupMenuItem(value:'honorific',child:ListTile(leading:Icon(Icons.record_voice_over_outlined),title:Text('敬语学习'))),
-        PopupMenuItem(value:'studytopics',child:ListTile(leading:Icon(Icons.category_outlined),title:Text('专题词汇 / JLPT'))),
-        PopupMenuItem(value:'studystats',child:ListTile(leading:Icon(Icons.bar_chart),title:Text('学习统计'))),
-        PopupMenuItem(value:'studyreview',child:ListTile(leading:Icon(Icons.school_outlined),title:Text('FSRS 智能复习'))),
         PopupMenuItem(value:'localsettings',child:ListTile(leading:Icon(Icons.settings),title:Text('软件设置'))),
         PopupMenuItem(value:'exitmode',child:ListTile(leading:Icon(Icons.logout),title:Text('退出方式'))),
         PopupMenuItem(value:'network',child:ListTile(leading:Icon(Icons.language),title:Text('网络词典管理'))),
         PopupMenuItem(value:'translate',child:ListTile(leading:Icon(Icons.translate),title:Text('语句翻译'))),
-        PopupMenuItem(value:'dictionary',child:ListTile(leading:Icon(Icons.menu_book),title:Text('离线辞书'))),
-        PopupMenuItem(value:'books',child:ListTile(leading:Icon(Icons.local_library_outlined),title:Text('EPUB 书架'))),
-        PopupMenuItem(value:'ocr',child:ListTile(leading:Icon(Icons.image_outlined),title:Text('图片 OCR / 导入'))),
         PopupMenuItem(value:'ai',child:ListTile(leading:Icon(Icons.auto_awesome),title:Text('AI 接口设置'))),
         PopupMenuItem(value:'syncsettings',child:ListTile(leading:Icon(Icons.cloud_outlined),title:Text('同步设置'))),
         PopupMenuItem(value:'syncnow',child:ListTile(leading:Icon(Icons.sync),title:Text('立即同步')))
@@ -601,7 +583,7 @@ class _NotebookState extends State<Notebook> {
         Expanded(child:ListView(keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,padding:const EdgeInsets.fromLTRB(16,4,16,90),children:tab==0?[
           if(looking)const LinearProgressIndicator(),
           if(lookupError.isNotEmpty)Text(lookupError),
-          if(query.text.trim().isEmpty)...[const ListTile(title:Text('中日离线辞书'),subtitle:Text('输入日语、假名或中文即可查询，无需联网')),ListTile(title:Text('随机推荐 · '+randomWords.length.toString()+' 个'),trailing:IconButton(tooltip:'换一批',onPressed:loadRandom,icon:const Icon(Icons.shuffle))),for(final r in randomWords)ListTile(title:Text(r['word'].toString()),subtitle:Text([cleanDictionaryText(r['reading']),dictionaryMeaning(r['meaning'])].where((v)=>v.isNotEmpty).join('  '),maxLines:2,overflow:TextOverflow.ellipsis),onTap:()=>openDetail(r),trailing:IconButton(tooltip:'收藏',icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>saveFromDictionary(r)))],
+          if(query.text.trim().isEmpty)...[const ListTile(title:Text('中日离线辞书'),subtitle:Text('输入日语、假名或中文即可查询，无需联网')),ListTile(title:Text('随机推荐 · '+randomWords.length.toString()+' 个'),trailing:IconButton(tooltip:'换一批',onPressed:loadRandom,icon:const Icon(Icons.shuffle))),for(final r in randomWords)ListTile(title:Text(r['word'].toString()),subtitle:Text([preferredReading(r['reading'],word:r['word'].toString()),dictionaryMeaning(r['meaning'])].where((v)=>v.isNotEmpty).join('  '),maxLines:2,overflow:TextOverflow.ellipsis),onTap:()=>openDetail(r),trailing:IconButton(tooltip:'收藏',icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>saveFromDictionary(r)))],
           if(query.text.trim().isNotEmpty&&!looking&&lookupError.isEmpty&&offlineResults.isEmpty)const ListTile(title:Text('未找到词条')),
           for(final r in offlineResults)card(r),
           if(query.text.trim().isNotEmpty&&!looking)ListTile(leading:const Icon(Icons.language),title:const Text('网络词典查询'),onTap:()=>openDetail({'word':query.text.trim()}))
@@ -612,14 +594,18 @@ class _NotebookState extends State<Notebook> {
             learningTile(Icons.local_library_outlined,'本地阅读',()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>BooksPage(onSave:saveFromDictionary)))),
             learningTile(Icons.menu_book,'语法学习',()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const GrammarPage()))),
             learningTile(Icons.record_voice_over_outlined,'敬语学习',()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const HonorificPage()))),
-            learningTile(Icons.school_outlined,'JLPT 专题',studyTopics)
+            learningTile(Icons.school_outlined,'JLPT 专题',studyTopics),
+            learningTile(Icons.segment,'句子分析',()=>openAnalysis()),
+            learningTile(Icons.bar_chart,'学习统计',studyStats),
+            learningTile(Icons.psychology_outlined,'智能复习',studyReview),
+            learningTile(Icons.library_books_outlined,'扩展离线辞书',()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:saveFromDictionary))))
           ]),
           ListTile(leading:const Icon(Icons.code),title:const Text('GitHub 开源学习资源'),trailing:const Icon(Icons.chevron_right),onTap:openLearningResources),
           const Divider(),
           ListTile(title:Text('本地导入记录 ('+imports.length.toString()+')'),trailing:TextButton(onPressed:()=>setState((){managingImports=!managingImports;selectedImports.clear();}),child:Text(managingImports?'完成':'批量管理'))),
           if(managingImports)Wrap(children:[TextButton(onPressed:()=>setState(()=>selectedImports.addAll(imports.map((r)=>r['id'].toString()))),child:const Text('全选')),TextButton(onPressed:selectedImports.isEmpty?null:()=>deleteImports(imports.where((r)=>selectedImports.contains(r['id'].toString())).toList()),child:const Text('删除选中'))]),
           for(final record in imports)ListTile(leading:managingImports?Checkbox(value:selectedImports.contains(record['id'].toString()),onChanged:(v)=>setState((){if(v==true){selectedImports.add(record['id'].toString());}else{selectedImports.remove(record['id'].toString());}})):null,title:Text(record['text']?.toString()??'',maxLines:2,overflow:TextOverflow.ellipsis),subtitle:Text(record['time']?.toString()??''),onTap:()=>showImport(record),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()=>removeImport(record)))
-        ] : tab==3 ? [TextField(controller:historySearch,onChanged:(_)=>setState((){}),decoration:const InputDecoration(hintText:'搜索历史',prefixIcon:Icon(Icons.search))),TextButton(onPressed:clearHistory,child:const Text('清空历史')),if(history.isEmpty)const Center(child:Text('暂无查询历史')),for(final r in history.where((v)=>v['word'].toString().contains(historySearch.text)))ListTile(title:Text(r['word'].toString()),subtitle:Text(cleanDictionaryText(r['reading'])),onTap:()=>openDetail(r),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()async{setState(()=>history.remove(r));await widget.prefs.setString('lookupHistory',jsonEncode(history));}))]:[if(filtered.isEmpty)const Center(child:Text('暂无收藏单词')),...filtered.map((r)=>card(r,reviewing:tab==2&&bookReview))]))
+        ] : tab==3 ? [TextField(controller:historySearch,onChanged:(_)=>setState((){}),decoration:const InputDecoration(hintText:'搜索历史',prefixIcon:Icon(Icons.search))),TextButton(onPressed:clearHistory,child:const Text('清空历史')),if(history.isEmpty)const Center(child:Text('暂无查询历史')),for(final r in history.where((v)=>v['word'].toString().contains(historySearch.text)))ListTile(title:Text(r['word'].toString()),subtitle:Text(preferredReading(r['reading'],word:r['word'].toString())),onTap:()=>openDetail(r),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()async{setState(()=>history.remove(r));await widget.prefs.setString('lookupHistory',jsonEncode(history));}))]:[if(filtered.isEmpty)const Center(child:Text('暂无收藏单词')),...filtered.map((r)=>card(r,reviewing:tab==2&&bookReview))]))
       ]))),
       floatingActionButton:tab>=3?null:FloatingActionButton.extended(onPressed:busy?null:tab==2?()=>editBook():()=>importContent(),icon:const Icon(Icons.add),label:Text(tab==2?'创建单词本':'导入内容')),
       bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i){FocusManager.instance.primaryFocus?.unfocus();setState(()=>tab=i);if(i==0)lookupHome();},destinations:const [NavigationDestination(icon:Icon(Icons.explore_outlined),label:'查词'),NavigationDestination(icon:Icon(Icons.people_outline),label:'学习源'),NavigationDestination(icon:Icon(Icons.bookmark_border),label:'单词本'),NavigationDestination(icon:Icon(Icons.history),label:'历史'),NavigationDestination(icon:Icon(Icons.chat_bubble_outline),label:'AI 对话')])
@@ -687,9 +673,8 @@ class WordDetail extends StatefulWidget {
 class _WordDetailState extends State<WordDetail>{
   String ai='',wiki='',wikiError='';bool busy=false,wikiBusy=false;
   Map<String,List<Map<String,Object?>>> enrichment={};
-  List<Map<String,dynamic>> ruby=[];
   late RowData entry;
-  @override void initState(){super.initState();entry={...widget.entry};refresh().then((_)async{final value=await DictionaryStore.instance.enrichment(entry);final aligned=await DictionaryStore.instance.rubySegments(entry);if(mounted)setState((){enrichment=value;ruby=aligned;});});}
+  @override void initState(){super.initState();entry={...widget.entry};refresh().then((_)async{final value=await DictionaryStore.instance.enrichment(entry);if(mounted)setState(()=>enrichment=value);});}
   Future<void> refresh() async {try{final found=await DictionaryStore.instance.search(entry['word'].toString());final exact=found.where((r)=>r['word']==entry['word']&&(entry['reading']==null||r['reading']==entry['reading'])).toList();if(mounted&&exact.isNotEmpty)setState(()=>entry={...entry,...exact.first});}catch(_){}}
   Future<void> loadWiki() async{
     if(wikiBusy)return;
@@ -723,15 +708,16 @@ class _WordDetailState extends State<WordDetail>{
     return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[...state.contextMenuButtonItems,if(selected.isNotEmpty)ContextMenuButtonItem(label:'查词',onPressed:(){ContextMenuController.removeAny();widget.onLookup(selected);}),if(selected.isNotEmpty)ContextMenuButtonItem(label:'翻译',onPressed:(){ContextMenuController.removeAny();widget.onTranslate(selected);})]);
   });
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('词条详情'),actions:[IconButton(icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>widget.onSave(entry))]),body:ListView(padding:const EdgeInsets.all(20),children:[
-    if(ruby.isEmpty)Text(entry['word'].toString(),style:Theme.of(context).textTheme.headlineLarge)else Wrap(children:[for(final part in ruby)Column(mainAxisSize:MainAxisSize.min,children:[Text(part['rt']?.toString()??'',style:Theme.of(context).textTheme.labelSmall),Text(part['ruby'].toString(),style:Theme.of(context).textTheme.headlineLarge)])]),
-    Row(children:[Expanded(child:selectable(cleanDictionaryText(entry['reading']))),IconButton(tooltip:'日语发音',onPressed:()=>speakText(entry['word'].toString()),icon:const Icon(Icons.volume_up))]),
-    if((entry['reading']??'').toString().isNotEmpty)Text(const KanaKit().toRomaji(cleanDictionaryText(entry['reading']))),
+    Text(entry['word'].toString(),style:Theme.of(context).textTheme.headlineLarge),
+    Row(children:[Expanded(child:selectable(preferredReading(entry['reading'],word:entry['word'].toString()))),IconButton(tooltip:'日语发音',onPressed:()=>speakText(entry['word'].toString()),icon:const Icon(Icons.volume_up))]),
+    if(distinctReadings(entry['reading'],word:entry['word'].toString()).length>1)ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('其他读音'),children:[for(final reading in distinctReadings(entry['reading'],word:entry['word'].toString()).skip(1))ListTile(title:Text(reading),trailing:IconButton(onPressed:()=>speakText(reading),icon:const Icon(Icons.volume_up_outlined)))]),
     if(posLabel(entry['pos']).isNotEmpty)Text(posLabel(entry['pos']),style:Theme.of(context).textTheme.bodyMedium),
     if(RegExp(r'^N[1-5]$',caseSensitive:false).hasMatch(entry['jlpt']?.toString()??''))Text('JLPT '+entry['jlpt'].toString().toUpperCase()+'（参考）'),
     if(cleanDictionaryText(entry['extra']).isNotEmpty)Text(cleanDictionaryText(entry['extra'])),
     const Divider(),const Text('中文释义',style:TextStyle(fontWeight:FontWeight.bold)),
     selectable(dictionaryMeaning(entry['meaning'])),
     if(entry['origin']!=null)Text(entry['origin'].toString(),style:Theme.of(context).textTheme.bodySmall),
+    ExampleSection(key:ValueKey([entry['source_id'],entry['word'],entry['reading']].join('|')),entry:entry,onSave:widget.onSave),
     for(final field in {'example':'例句','translation':'例句翻译','synonyms':'近义词','antonyms':'反义词','collocations':'常用搭配'}.entries)if(cleanDictionaryText(entry[field.key]).isNotEmpty)...[const Divider(),Text(field.value,style:const TextStyle(fontWeight:FontWeight.bold)),selectable(cleanDictionaryText(entry[field.key]))],
     if(RegExp(r'[\u3400-\u9fff]').hasMatch(entry['word'].toString()))ExpansionTile(title:const Text('汉字笔顺'),children:[Wrap(children:[for(final char in entry['word'].toString().runes.map(String.fromCharCode).where((c)=>RegExp(r'[\u3400-\u9fff]').hasMatch(c)).toSet())TextButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>KanjiStrokePage(character:char))),child:Text(char,style:const TextStyle(fontSize:28)))])]),
     if(conjugations(entry).isNotEmpty)ExpansionTile(title:const Text('动词及形容词活用（规则生成）'),children:[for(final form in conjugations(entry).entries)ListTile(title:Text(form.key),subtitle:selectable(form.value))]),
