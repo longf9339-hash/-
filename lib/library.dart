@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:kana_kit/kana_kit.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -25,7 +26,7 @@ class DictionaryStore {
   Future<Database> _openBuiltin() async {
     final dir=await getDatabasesPath();
     await Directory(dir).create(recursive:true);
-    final file=File('$dir/kotoba_zh_v5.sqlite');
+    final file=File('$dir/kotoba_zh_v6.sqlite');
     if(!await file.exists()){
       final asset=await rootBundle.load('assets/dictionary.sqlite');
       final tmp=File(file.path+'.tmp');
@@ -43,14 +44,15 @@ class DictionaryStore {
   }
   String _like(String q)=>q.replaceAll(r'\',r'\\').replaceAll('%',r'\%').replaceAll('_',r'\_');
   Future<List<Entry>> search(String term) async {
-    final q=term.trim();
+    final raw=term.trim();
+    final q=RegExp(r'^[a-zA-Z]+$').hasMatch(raw)?const KanaKit().toHiragana(raw):raw;
     if(q.isEmpty)return [];
     final p=_like(q);
     final customDb=await custom();
     final mine=await customDb.rawQuery("SELECT * FROM custom WHERE word LIKE ? ESCAPE '\\' OR reading LIKE ? ESCAPE '\\' OR meaning LIKE ? ESCAPE '\\' ORDER BY CASE WHEN word=? OR reading=? THEN 0 ELSE 1 END, length(word) LIMIT 60",['$p%','$p%','%$p%',q,q]);
     final db=await builtin();
-    final results=await db.rawQuery("SELECT e.word,e.reading,e.meaning,e.origin FROM entries e JOIN (SELECT entry_id, MIN(CASE WHEN form=? THEN 0 ELSE 1 END) AS rank FROM forms WHERE form LIKE ? ESCAPE '\\' GROUP BY entry_id ORDER BY rank LIMIT 200) f ON e.rowid=f.entry_id ORDER BY f.rank, CASE WHEN e.origin LIKE 'Tomoshi%' THEN 0 ELSE 1 END,length(e.word) LIMIT 80",[q,'$p%']);
-    final zh=await db.rawQuery("SELECT word,reading,meaning,origin FROM entries WHERE meaning LIKE ? ESCAPE '\\' LIMIT 40",['%$p%']);
+    final results=await db.rawQuery("SELECT e.* FROM entries e JOIN (SELECT entry_id, MIN(CASE WHEN form=? THEN 0 ELSE 1 END) AS rank FROM forms WHERE form LIKE ? ESCAPE '\\' GROUP BY entry_id ORDER BY rank LIMIT 200) f ON e.rowid=f.entry_id ORDER BY f.rank, CASE WHEN e.origin LIKE 'Tomoshi%' THEN 0 ELSE 1 END,length(e.word) LIMIT 80",[q,'$p%']);
+    final zh=await db.rawQuery("SELECT * FROM entries WHERE meaning LIKE ? ESCAPE '\\' LIMIT 40",['%$p%']);
     final out=<Entry>[], seen=<String>{};
     for(final r in [...results,...mine,...zh]){
       final id=[r['origin'],r['word'],r['reading'],r['meaning']].join('\u0000');
@@ -60,12 +62,24 @@ class DictionaryStore {
       final candidates=<String>{};
       const endings={'られなかった':['る'],'られない':['る'],'なかった':['る','う','く','ぐ','す','つ','ぬ','ぶ','む'],'っている':['う','つ','る'],'った':['う','つ','る'],'いて':['く'],'いた':['く'],'いで':['ぐ'],'いだ':['ぐ'],'んで':['む','ぶ','ぬ'],'んだ':['む','ぶ','ぬ'],'して':['す','する'],'した':['す','する'],'ました':['る'],'ません':['る'],'て':['る'],'た':['る']};
       for(final e in endings.entries){if(q.endsWith(e.key)&&q.length>e.key.length){final stem=q.substring(0,q.length-e.key.length);for(final suffix in e.value){candidates.add(stem+suffix);}}}
-      for(final candidate in candidates){final matches=await db.rawQuery('SELECT e.word,e.reading,e.meaning,e.origin FROM entries e JOIN forms f ON e.rowid=f.entry_id WHERE f.form=? LIMIT 8',[candidate]);for(final r in matches){final id=[r['origin'],r['word'],r['reading'],r['meaning']].join('|');if(seen.add(id))out.insert(0,{...r,'matchedFrom':q});}}
+      for(final candidate in candidates){final matches=await db.rawQuery('SELECT e.* FROM entries e JOIN forms f ON e.rowid=f.entry_id WHERE f.form=? LIMIT 8',[candidate]);for(final r in matches){final id=[r['origin'],r['word'],r['reading'],r['meaning']].join('|');if(seen.add(id))out.insert(0,{...r,'matchedFrom':q});}}
     }
     return out;
   }
   // Longest-match extraction from the bundled vocabulary; preserves original OCR separately.
-  Future<List<Entry>> extractWords(String text,{int limit=100}) async {
+  static bool valuable(Entry entry,{bool full=false}){
+    final word=(entry['word']??'').toString().trim();
+    final meaning=(entry['meaning']??'').toString().trim();
+    if(word.isEmpty||meaning.isEmpty||!RegExp(r'[\u3040-\u30ff\u3400-\u9fff]').hasMatch(word))return false;
+    if(full)return true;
+    const stop={'は','が','を','に','で','と','も','の','へ','や','か','ね','よ','な','さ','て','た','だ','です','ます','ない','ある','いる','する','なる','こと','もの','これ','それ','あれ','ここ','そこ','ため','よう','から','まで','など','だけ','そして','しかし','という','について','今日','明日','昨日','私','僕','彼','彼女','さん','様','ちゃん','いい','良い','見る','行く','来る','思う','言う','できる','何','人','今','時','日','年','月','日本','中国','フォロー','いいね','コメント','シェア','保存','投稿','続きを読む','小紅書'};
+    if(stop.contains(word)||word.length<2)return false;
+    final pos=(entry['pos']??'').toString().toLowerCase();
+    if(RegExp(r'^(particle|助詞|助動詞|auxiliary|pronoun|代名詞)([;；, ]|$)').hasMatch(pos))return false;
+    return true;
+  }
+  Future<List<Entry>> extractWords(String text,{int limit=100,bool full=false}) async {
+    text=text.replaceAll(RegExp(r'https?://\S+|[@#＠＃][^\s]+'),' ').replaceAll(RegExp(r'(?m)^.*(?:小红书|小紅書|フォロー|いいね|点赞|关注|复制链接|打开APP).*$'),' ');
     final db=await builtin();
     final fragments=RegExp(r'[\u3040-\u30ff\u3400-\u9fff々ー]+').allMatches(text).map((m)=>m.group(0)!).take(120);
     final phrases=<String>[];
@@ -76,7 +90,7 @@ class DictionaryStore {
     final all=candidates.toList();
     for(int offset=0;offset<all.length;offset+=250){
       final batch=all.skip(offset).take(250).toList();
-      final sql='SELECT f.form,e.word,e.reading,e.meaning,e.origin FROM forms f JOIN entries e ON e.rowid=f.entry_id WHERE f.form IN ('+List.filled(batch.length,'?').join(',')+') ORDER BY CASE WHEN f.form=e.word THEN 0 ELSE 1 END,e.rowid';
+      final sql='SELECT f.form,e.* FROM forms f JOIN entries e ON e.rowid=f.entry_id WHERE f.form IN ('+List.filled(batch.length,'?').join(',')+') ORDER BY CASE WHEN f.form=e.word THEN 0 ELSE 1 END,e.rowid';
       for(final r in await db.rawQuery(sql,batch)){final term=r['form'].toString();found.putIfAbsent(term,()=>Map<String,dynamic>.from(r)..remove('form'));}
     }
     final out=<Entry>[],seen=<String>{};
@@ -85,7 +99,7 @@ class DictionaryStore {
       while(i<phrase.length&&out.length<limit){
         Entry? match;int size=1;
         for(int n=14;n>=1;n--){if(i+n<=phrase.length){final candidate=found[phrase.substring(i,i+n)];if(candidate!=null){match=candidate;size=n;break;}}}
-        if(match!=null&&seen.add(match['word'].toString()+'|'+match['reading'].toString()))out.add(match);
+        if(match!=null&&valuable(match,full:full)&&seen.add(match['word'].toString()+'|'+match['reading'].toString()))out.add(match);
         i+=size;
       }
     }
