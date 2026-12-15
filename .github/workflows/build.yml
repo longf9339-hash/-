@@ -22,6 +22,9 @@ jobs:
           channel: stable
       - run: python3 bootstrap.py
       - run: flutter config --jdk-dir "$JAVA_HOME"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - run: python3 tools/build_dictionary.py
       - run: flutter pub get
       - name: Align file_picker Android compile SDK
@@ -54,6 +57,9 @@ jobs:
         with:
           channel: stable
       - run: python3 bootstrap.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - run: python3 tools/build_dictionary.py
       - run: flutter pub get
       - run: flutter build ios --release --no-codesign
