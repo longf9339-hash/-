@@ -28,6 +28,13 @@ void main() async {
   runApp(ValueListenableBuilder<ThemeMode>(valueListenable:appearance,builder:(_,mode,child)=>MaterialApp(debugShowCheckedModeBanner:false,title:'KotobaNote',themeMode:mode,theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xff245ab8)),useMaterial3:true),darkTheme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xff245ab8),brightness:Brightness.dark),useMaterial3:true),builder:(context,child)=>ValueListenableBuilder<double>(valueListenable:textScale,builder:(_,scale,__)=>MediaQuery(data:MediaQuery.of(context).copyWith(textScaler:TextScaler.linear(scale)),child:child!)),home:Notebook(prefs:prefs))));
 }
 typedef RowData = Map<String, dynamic>;
+Color readingColor(BuildContext context)=>Theme.of(context).brightness==Brightness.dark?const Color(0xff78d9cc):const Color(0xff087f78);
+Widget wordTitle(BuildContext context,String word)=>Text(word,style:Theme.of(context).textTheme.titleLarge?.copyWith(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w700));
+Widget wordSubtitle(BuildContext context,RowData r)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+  if(preferredReading(r['reading'],word:r['word'].toString()).isNotEmpty)Text(preferredReading(r['reading'],word:r['word'].toString()),style:TextStyle(color:readingColor(context),fontWeight:FontWeight.w600)),
+  Text(dictionaryMeaning(r['meaning']),maxLines:2,overflow:TextOverflow.ellipsis)
+]);
+
 class Notebook extends StatefulWidget {
   final SharedPreferences prefs;
   const Notebook({super.key, required this.prefs});
@@ -371,7 +378,7 @@ class _NotebookState extends State<Notebook> {
   }
   Widget card(RowData r,{bool reviewing=false})=>ListTile(
     leading:tab==2&&batchMode?Checkbox(value:batchIds.contains(r['id']),onChanged:(v)=>setState((){if(v==true){batchIds.add(r['id'].toString());}else{batchIds.remove(r['id']);}})):null,
-    title:Text(r['word']?.toString()??''),subtitle:Text([preferredReading(r['reading'],word:r['word'].toString()),dictionaryMeaning(r['meaning'])].where((v)=>v.isNotEmpty).join('  '),maxLines:2,overflow:TextOverflow.ellipsis),
+    title:wordTitle(context,r['word']?.toString()??''),subtitle:wordSubtitle(context,r),
     trailing:const Icon(Icons.chevron_right),onTap:()=>openDetail(r),onLongPress:()=>saveFromDictionary(r));
   void openAnalysis([String initial='']){
     Navigator.push(context,MaterialPageRoute(builder:(_)=>SentenceAnalysisPage(initial:initial,lookup:(v)async{
@@ -590,7 +597,7 @@ class _NotebookState extends State<Notebook> {
         Expanded(child:ListView(keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,padding:const EdgeInsets.fromLTRB(16,4,16,90),children:tab==0?[
           if(looking)const LinearProgressIndicator(),
           if(lookupError.isNotEmpty)Text(lookupError),
-          if(query.text.trim().isEmpty)...[const ListTile(title:Text('中日离线辞书'),subtitle:Text('输入日语、假名或中文即可查询，无需联网')),ListTile(title:Text('随机推荐 · '+randomWords.length.toString()+' 个'),trailing:IconButton(tooltip:'换一批',onPressed:loadRandom,icon:const Icon(Icons.shuffle))),for(final r in randomWords)ListTile(title:Text(r['word'].toString()),subtitle:Text([preferredReading(r['reading'],word:r['word'].toString()),dictionaryMeaning(r['meaning'])].where((v)=>v.isNotEmpty).join('  '),maxLines:2,overflow:TextOverflow.ellipsis),onTap:()=>openDetail(r),trailing:IconButton(tooltip:'收藏',icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>saveFromDictionary(r)))],
+          if(query.text.trim().isEmpty)...[const ListTile(title:Text('中日离线辞书'),subtitle:Text('输入日语、假名或中文即可查询，无需联网')),ListTile(title:Text('随机推荐 · '+randomWords.length.toString()+' 个'),trailing:IconButton(tooltip:'换一批',onPressed:loadRandom,icon:const Icon(Icons.shuffle))),for(final r in randomWords)ListTile(title:wordTitle(context,r['word'].toString()),subtitle:wordSubtitle(context,r),onTap:()=>openDetail(r),trailing:IconButton(tooltip:'收藏',icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>saveFromDictionary(r)))],
           if(query.text.trim().isNotEmpty&&!looking&&lookupError.isEmpty&&offlineResults.isEmpty)const ListTile(title:Text('未找到词条')),
           for(final r in offlineResults)card(r),
           if(query.text.trim().isNotEmpty&&!looking)ListTile(leading:const Icon(Icons.language),title:const Text('网络词典查询'),onTap:()=>openDetail({'word':query.text.trim()}))
@@ -709,13 +716,16 @@ class _WordDetailState extends State<WordDetail>{
     }catch(e){if(mounted)setState(()=>wikiError=e.toString());}
     finally{if(mounted)setState(()=>wikiBusy=false);}
   }
-  Widget selectable(String value)=>SelectableText(value,contextMenuBuilder:(c,state){
+  Widget selectable(String value,{TextStyle? style})=>SelectableText(value,style:style,contextMenuBuilder:(c,state){
     final s=state.textEditingValue.selection;final selected=s.isValid&&!s.isCollapsed?s.textInside(state.textEditingValue.text):'';
     return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[...state.contextMenuButtonItems,if(selected.isNotEmpty)ContextMenuButtonItem(label:'查词',onPressed:(){ContextMenuController.removeAny();widget.onLookup(selected);}),if(selected.isNotEmpty)ContextMenuButtonItem(label:'翻译',onPressed:(){ContextMenuController.removeAny();widget.onTranslate(selected);})]);
   });
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('词条详情'),actions:[IconButton(icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>widget.onSave(entry))]),body:ListView(padding:const EdgeInsets.all(20),children:[
-    Text(entry['word'].toString(),style:Theme.of(context).textTheme.headlineLarge),
-    Row(children:[Expanded(child:selectable(preferredReading(entry['reading'],word:entry['word'].toString()))),IconButton(tooltip:'日语发音',onPressed:()=>speakText(entry['word'].toString()),icon:const Icon(Icons.volume_up))]),
+    Container(padding:const EdgeInsets.all(18),margin:const EdgeInsets.only(bottom:12),decoration:BoxDecoration(color:Theme.of(context).colorScheme.primaryContainer.withOpacity(0.38),borderRadius:BorderRadius.circular(20)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(children:[Expanded(child:selectable(entry['word'].toString(),style:Theme.of(context).textTheme.headlineLarge?.copyWith(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w800))),IconButton.filledTonal(tooltip:'日语发音',onPressed:()=>speakText((preferredReading(entry['reading'],word:entry['word'].toString()).isNotEmpty?preferredReading(entry['reading'],word:entry['word'].toString()):entry['word'].toString())),icon:const Icon(Icons.volume_up))]),
+      const SizedBox(height:8),
+      selectable(preferredReading(entry['reading'],word:entry['word'].toString()),style:Theme.of(context).textTheme.titleLarge?.copyWith(color:readingColor(context),fontWeight:FontWeight.w600)),
+    ])),
     if(distinctReadings(entry['reading'],word:entry['word'].toString()).length>1)ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('其他读音'),children:[for(final reading in distinctReadings(entry['reading'],word:entry['word'].toString()).skip(1))ListTile(title:Text(reading),trailing:IconButton(onPressed:()=>speakText(reading),icon:const Icon(Icons.volume_up_outlined)))]),
     if(posLabel(entry['pos']).isNotEmpty)Text(posLabel(entry['pos']),style:Theme.of(context).textTheme.bodyMedium),
     if(pitches.isNotEmpty)ExpansionTile(tilePadding:EdgeInsets.zero,title:Text('音调 '+pitches.join(' / '),style:Theme.of(context).textTheme.bodyMedium),children:[
@@ -725,8 +735,8 @@ class _WordDetailState extends State<WordDetail>{
 
     if(RegExp(r'^N[1-5]$',caseSensitive:false).hasMatch(entry['jlpt']?.toString()??''))Text('JLPT '+entry['jlpt'].toString().toUpperCase()+'（参考）'),
     if(cleanDictionaryText(entry['extra']).isNotEmpty)Text(cleanDictionaryText(entry['extra'])),
-    const Divider(),const Text('中文释义',style:TextStyle(fontWeight:FontWeight.bold)),
-    selectable(dictionaryMeaning(entry['meaning'])),
+    const SizedBox(height:16),Text('中文释义',style:Theme.of(context).textTheme.titleMedium?.copyWith(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.bold)),
+    const SizedBox(height:8),selectable(dictionaryMeaning(entry['meaning']),style:Theme.of(context).textTheme.bodyLarge?.copyWith(height:1.6)),
     if(entry['origin']!=null)ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('辞书来源'),children:[Text(entry['origin'].toString(),style:Theme.of(context).textTheme.bodySmall)]),
     ExampleSection(key:ValueKey([entry['source_id'],entry['word'],entry['reading']].join('|')),entry:entry,onSave:widget.onSave),
     for(final field in {'example':'例句','translation':'例句翻译','synonyms':'近义词','antonyms':'反义词','collocations':'常用搭配'}.entries)if(cleanDictionaryText(entry[field.key]).isNotEmpty)...[const Divider(),Text(field.value,style:const TextStyle(fontWeight:FontWeight.bold)),selectable(cleanDictionaryText(entry[field.key]))],
