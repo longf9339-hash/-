@@ -31,4 +31,5 @@ flutter:
     - assets/dictionary.sqlite
     - assets/OPEN_DATA_NOTICE.md
     - assets/kuromoji/
+    - assets/learning/
 
