@@ -54,10 +54,37 @@ jobs:
             sleep "$delay"
           done
           flutter build apk --release
+      - name: Apply persistent Android signing key when configured
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          test -n "$signer"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            test -n "$ANDROID_KEYSTORE_PASSWORD"
+            test -n "$ANDROID_KEY_PASSWORD"
+            test -n "$ANDROID_KEY_ALIAS"
+            umask 077
+            ks="$(mktemp)"
+            trap 'rm -f "$ks"' EXIT
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ks"
+            "$signer" sign --ks "$ks" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out "${apk%.apk}-signed.apk" "$apk"
+            mv "${apk%.apk}-signed.apk" "$apk"
+          else
+            echo "::warning::Persistent signing key is not configured. This APK may not update earlier installations. Set the four ANDROID_KEY secrets before distributing updates."
+          fi
+          "$signer" verify --verbose --print-certs "$apk" > android-signing-certificate.txt
       - uses: actions/upload-artifact@v5
         with:
           name: KotobaNote-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            android-signing-certificate.txt
   ios:
     runs-on: macos-latest
     steps:
