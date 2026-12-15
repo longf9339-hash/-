@@ -43,6 +43,14 @@ String cleanDictionaryText(dynamic raw){
    if(v.contains('&')||v.contains('<'))v=html.parseFragment(v).text??v;
    v=v.replaceAll(RegExp(r'[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]'),'').replaceAll('\uFFFD','').trim();
    if(v.isEmpty)return;
+   // Some earlier imports flattened codes and human-readable glosses into one
+   // semicolon-separated string. Only drop whole code tokens, not text inside words.
+   if(v.contains('；')||v.contains(';')){
+     final parts=v.split(RegExp(r'[；;]')).map((x)=>x.trim()).where((x)=>x.isNotEmpty).toList();
+     if(parts.any((x)=>_posLabels.containsKey(x.toLowerCase())||RegExp(r'^&[a-z][a-z0-9-]*;$',caseSensitive:false).hasMatch(x))){
+       for(final part in parts){walk(part,depth:depth+1);}return;
+     }
+   }
    if(_posLabels.containsKey(v.toLowerCase())||RegExp(r'^(?:[a-z]{1,8}[-_]\d+[a-z]?|0x[0-9a-f]+|[0-9a-f]{16,}|[0-9]+|n[1-5]|true|false|null)$',caseSensitive:false).hasMatch(v))return;
    if(RegExp(r'^(?:[a-zA-Z0-9_-]+[=:])').hasMatch(v)&&!RegExp(r'[\u3040-\u30ff\u3400-\u9fff]').hasMatch(v))return;
    if((v.contains('{')||v.contains('['))&&RegExp(r'"\w+"\s*:').hasMatch(v))return;
