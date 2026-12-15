@@ -17,6 +17,7 @@ import 'package:url_launcher/url_launcher.dart';
 typedef Entry = Map<String,dynamic>;
 typedef SaveEntry = void Function(Entry entry);
 void Function(String)? translateSelection;
+void Function(String)? analyzeSelection;
 
 class DictionaryStore {
   static final DictionaryStore instance = DictionaryStore._();
@@ -308,6 +309,7 @@ class _DictionaryPageState extends State<DictionaryPage>{
           return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[
             ...state.contextMenuButtonItems,
             if(selected.isNotEmpty)ContextMenuButtonItem(label:'翻译',onPressed:(){ContextMenuController.removeAny();translateSelection?.call(selected);}),
+          if(selected.trim().isNotEmpty)ContextMenuButtonItem(label:'句子分析',onPressed:(){ContextMenuController.removeAny();analyzeSelection?.call(selected);}),
             if(selected.isNotEmpty)ContextMenuButtonItem(label:'查辞书',onPressed:(){ContextMenuController.removeAny();Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:widget.onSave,initial:selected)));})
           ]);
         }),const SizedBox(height:8),Text(r['origin'].toString(),style:Theme.of(context).textTheme.bodySmall)
@@ -470,6 +472,7 @@ class _ReaderPageState extends State<ReaderPage>{
         return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[
           ...state.contextMenuButtonItems,
           if(selected.trim().isNotEmpty)ContextMenuButtonItem(label:'翻译',onPressed:(){ContextMenuController.removeAny();translateSelection?.call(selected);}),
+          if(selected.trim().isNotEmpty)ContextMenuButtonItem(label:'句子分析',onPressed:(){ContextMenuController.removeAny();analyzeSelection?.call(selected);}),
           if(selected.trim().isNotEmpty&&selected.length<=200)ContextMenuButtonItem(label:'查辞书',onPressed:(){ContextMenuController.removeAny();lookup(selected);})
         ]);
       }))),
@@ -710,6 +713,7 @@ class _DictionaryPageState extends State<DictionaryPage>{
           return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[
             ...state.contextMenuButtonItems,
             if(selected.isNotEmpty)ContextMenuButtonItem(label:'翻译',onPressed:(){ContextMenuController.removeAny();translateSelection?.call(selected);}),
+          if(selected.trim().isNotEmpty)ContextMenuButtonItem(label:'句子分析',onPressed:(){ContextMenuController.removeAny();analyzeSelection?.call(selected);}),
             if(selected.isNotEmpty)ContextMenuButtonItem(label:'查辞书',onPressed:(){ContextMenuController.removeAny();Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:widget.onSave,initial:selected)));})
           ]);
         }),const SizedBox(height:8),Text(r['origin'].toString(),style:Theme.of(context).textTheme.bodySmall)
@@ -872,6 +876,7 @@ class _ReaderPageState extends State<ReaderPage>{
         return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[
           ...state.contextMenuButtonItems,
           if(selected.trim().isNotEmpty)ContextMenuButtonItem(label:'翻译',onPressed:(){ContextMenuController.removeAny();translateSelection?.call(selected);}),
+          if(selected.trim().isNotEmpty)ContextMenuButtonItem(label:'句子分析',onPressed:(){ContextMenuController.removeAny();analyzeSelection?.call(selected);}),
           if(selected.trim().isNotEmpty&&selected.length<=200)ContextMenuButtonItem(label:'查辞书',onPressed:(){ContextMenuController.removeAny();lookup(selected);})
         ]);
       }))),
