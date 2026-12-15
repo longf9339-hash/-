@@ -102,7 +102,6 @@ class _NotebookState extends State<Notebook> {
     if(connected){pendingSync?.cancel();pendingSync=Timer(const Duration(seconds:3),()=>sync(quiet:true));}
   }
   Iterable<RowData> get cards => rows.values.where((r)=>r['kind']=='card' && r['deleted']!=true);
-  Iterable<RowData> get sources => rows.values.where((r)=>r['kind']=='source' && r['deleted']!=true);
   bool get connected => server.isNotEmpty && token.isNotEmpty;
   Future<dynamic> gemini(String path, RowData payload) async {
     final parts = <Map<String, dynamic>>[];
@@ -336,7 +335,7 @@ class _NotebookState extends State<Notebook> {
     setState(()=>busy=true);
     try{final result=await api('/examples',{'word':r['word'],'meaning':r['meaning']??'','scenario':scenario});if(!mounted)return;final list=(result['examples'] as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();if(list.isEmpty){notify('未生成有效例句');return;}put(r['id'],{'extraExamples':list});notify('已生成 AI 例句，请核对');}catch(e){notify(e.toString());}finally{if(mounted)setState(()=>busy=false);}
   }
-  void review(RowData r,bool known){final stage=known?((r['stage']??0) as int)+1:0;final days=[0,1,3,7,14,30];put(r['id'],{'missed':!known,'stage':stage>5?5:stage,'due':DateTime.now().add(Duration(days:days[stage>5?5:stage])).millisecondsSinceEpoch});notify(known?'已安排下次复习':'已加入待复习');}
+  void review(RowData r,bool known){final stage=known?((r['stage']??0) as int)+1:0;final days=[0,1,3,7,14,30];put(r['id'],{'missed':!known,'stage':stage>5?5:stage,'due':DateTime.now().add(Duration(days:days[stage>5?5:stage])).millisecondsSinceEpoch});notify(known?'已安排下次复习':'已记录复习结果');}
   Widget learningText(String text)=>SelectableText(text,contextMenuBuilder:(c,state){
     final selection=state.textEditingValue.selection;
     final selected=selection.isValid&&!selection.isCollapsed?selection.textInside(state.textEditingValue.text):'';
@@ -523,7 +522,7 @@ class _NotebookState extends State<Notebook> {
     await showDialog<void>(context:context,builder:(c)=>StatefulBuilder(builder:(c,refresh){
       if(index>=due.length)return AlertDialog(title:const Text('本轮复习完成'),content:Text('已复习 '+index.toString()+' 个词'),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('完成'))]);
       final r=due[index];
-      return AlertDialog(title:Text(r['word'].toString()),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[Text((index+1).toString()+' / '+due.length.toString()),if(reveal)...[Text(r['reading']?.toString()??''),Text(r['meaning']?.toString()??'')]else TextButton(onPressed:()=>refresh(()=>reveal=true),child:const Text('查看释义'))])),actions:[if(reveal)for(final rating in fsrs.Rating.values)TextButton(onPressed:(){
+      return AlertDialog(title:Text(r['word'].toString()),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[Text((index+1).toString()+' / '+due.length.toString()),if(reveal)...[Text(cleanDictionaryText(r['reading'])),Text(dictionaryMeaning(r['meaning']))]else TextButton(onPressed:()=>refresh(()=>reveal=true),child:const Text('查看释义'))])),actions:[if(reveal)for(final rating in fsrs.Rating.values)TextButton(onPressed:(){
         final prior=r['fsrs'];
         final previousCard=prior is Map?fsrs.Card.fromMap(Map<String,dynamic>.from(prior)):fsrs.Card(cardId:DateTime.now().microsecondsSinceEpoch);
         final (:card,reviewLog: _)=scheduler.reviewCard(previousCard,rating);
@@ -620,7 +619,7 @@ class _NotebookState extends State<Notebook> {
           ListTile(title:Text('本地导入记录 ('+imports.length.toString()+')'),trailing:TextButton(onPressed:()=>setState((){managingImports=!managingImports;selectedImports.clear();}),child:Text(managingImports?'完成':'批量管理'))),
           if(managingImports)Wrap(children:[TextButton(onPressed:()=>setState(()=>selectedImports.addAll(imports.map((r)=>r['id'].toString()))),child:const Text('全选')),TextButton(onPressed:selectedImports.isEmpty?null:()=>deleteImports(imports.where((r)=>selectedImports.contains(r['id'].toString())).toList()),child:const Text('删除选中'))]),
           for(final record in imports)ListTile(leading:managingImports?Checkbox(value:selectedImports.contains(record['id'].toString()),onChanged:(v)=>setState((){if(v==true){selectedImports.add(record['id'].toString());}else{selectedImports.remove(record['id'].toString());}})):null,title:Text(record['text']?.toString()??'',maxLines:2,overflow:TextOverflow.ellipsis),subtitle:Text(record['time']?.toString()??''),onTap:()=>showImport(record),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()=>removeImport(record)))
-        ] : tab==3 ? [TextField(controller:historySearch,onChanged:(_)=>setState((){}),decoration:const InputDecoration(hintText:'搜索历史',prefixIcon:Icon(Icons.search))),TextButton(onPressed:clearHistory,child:const Text('清空历史')),if(history.isEmpty)const Center(child:Text('暂无查询历史')),for(final r in history.where((v)=>v['word'].toString().contains(historySearch.text)))ListTile(title:Text(r['word'].toString()),subtitle:Text(r['reading']?.toString()??''),onTap:()=>openDetail(r),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()async{setState(()=>history.remove(r));await widget.prefs.setString('lookupHistory',jsonEncode(history));}))]:[if(filtered.isEmpty)const Center(child:Text('暂无收藏单词')),...filtered.map((r)=>card(r,reviewing:tab==2&&bookReview))]))
+        ] : tab==3 ? [TextField(controller:historySearch,onChanged:(_)=>setState((){}),decoration:const InputDecoration(hintText:'搜索历史',prefixIcon:Icon(Icons.search))),TextButton(onPressed:clearHistory,child:const Text('清空历史')),if(history.isEmpty)const Center(child:Text('暂无查询历史')),for(final r in history.where((v)=>v['word'].toString().contains(historySearch.text)))ListTile(title:Text(r['word'].toString()),subtitle:Text(cleanDictionaryText(r['reading'])),onTap:()=>openDetail(r),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()async{setState(()=>history.remove(r));await widget.prefs.setString('lookupHistory',jsonEncode(history));}))]:[if(filtered.isEmpty)const Center(child:Text('暂无收藏单词')),...filtered.map((r)=>card(r,reviewing:tab==2&&bookReview))]))
       ]))),
       floatingActionButton:tab>=3?null:FloatingActionButton.extended(onPressed:busy?null:tab==2?()=>editBook():()=>importContent(),icon:const Icon(Icons.add),label:Text(tab==2?'创建单词本':'导入内容')),
       bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i){FocusManager.instance.primaryFocus?.unfocus();setState(()=>tab=i);if(i==0)lookupHome();},destinations:const [NavigationDestination(icon:Icon(Icons.explore_outlined),label:'查词'),NavigationDestination(icon:Icon(Icons.people_outline),label:'学习源'),NavigationDestination(icon:Icon(Icons.bookmark_border),label:'单词本'),NavigationDestination(icon:Icon(Icons.history),label:'历史'),NavigationDestination(icon:Icon(Icons.chat_bubble_outline),label:'AI 对话')])
@@ -725,8 +724,8 @@ class _WordDetailState extends State<WordDetail>{
   });
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('词条详情'),actions:[IconButton(icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>widget.onSave(entry))]),body:ListView(padding:const EdgeInsets.all(20),children:[
     if(ruby.isEmpty)Text(entry['word'].toString(),style:Theme.of(context).textTheme.headlineLarge)else Wrap(children:[for(final part in ruby)Column(mainAxisSize:MainAxisSize.min,children:[Text(part['rt']?.toString()??'',style:Theme.of(context).textTheme.labelSmall),Text(part['ruby'].toString(),style:Theme.of(context).textTheme.headlineLarge)])]),
-    Row(children:[Expanded(child:selectable(entry['reading']?.toString()??'')),IconButton(tooltip:'日语发音',onPressed:()=>speakText(entry['word'].toString()),icon:const Icon(Icons.volume_up))]),
-    if((entry['reading']??'').toString().isNotEmpty)Text(const KanaKit().toRomaji(entry['reading'].toString())),
+    Row(children:[Expanded(child:selectable(cleanDictionaryText(entry['reading']))),IconButton(tooltip:'日语发音',onPressed:()=>speakText(entry['word'].toString()),icon:const Icon(Icons.volume_up))]),
+    if((entry['reading']??'').toString().isNotEmpty)Text(const KanaKit().toRomaji(cleanDictionaryText(entry['reading']))),
     if(posLabel(entry['pos']).isNotEmpty)Text(posLabel(entry['pos']),style:Theme.of(context).textTheme.bodyMedium),
     if(RegExp(r'^N[1-5]$',caseSensitive:false).hasMatch(entry['jlpt']?.toString()??''))Text('JLPT '+entry['jlpt'].toString().toUpperCase()+'（参考）'),
     if(cleanDictionaryText(entry['extra']).isNotEmpty)Text(cleanDictionaryText(entry['extra'])),
