@@ -28,4 +28,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/dictionary.sqlite
+    - assets/OPEN_DATA_NOTICE.md
 
