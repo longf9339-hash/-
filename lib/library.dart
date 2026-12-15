@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dictionary_display.dart';
 import 'morphology.dart';
 import 'package:kana_kit/kana_kit.dart';
 import 'dart:convert';
@@ -313,8 +314,8 @@ class _DictionaryPageState extends State<DictionaryPage>{
         if(input.text.trim().isNotEmpty&&!searching&&error.isEmpty&&results.isEmpty)const ListTile(title:Text('本地没有找到词条'),subtitle:Text('试试原形、假名，或者使用在线搜索。')),
         ...results.map((r)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(children:[Expanded(child:Text(r['word'].toString(),style:Theme.of(context).textTheme.titleLarge)),IconButton(tooltip:'加入单词本',onPressed:()=>widget.onSave(r),icon:const Icon(Icons.bookmark_add_outlined))]),
-          if((r['reading']??'').toString().isNotEmpty)Text(r['reading'].toString(),style:TextStyle(color:Theme.of(context).colorScheme.primary)),
-          const SizedBox(height:6),SelectableText(r['meaning'].toString(),contextMenuBuilder:(c,state){
+          if((r['reading']??'').toString().isNotEmpty)Text(cleanDictionaryText(r['reading']),style:TextStyle(color:Theme.of(context).colorScheme.primary)),
+          const SizedBox(height:6),SelectableText(dictionaryMeaning(r['meaning']),contextMenuBuilder:(c,state){
           final sel=state.textEditingValue.selection;
           final selected=sel.isValid&&!sel.isCollapsed?sel.textInside(state.textEditingValue.text):'';
           return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[
