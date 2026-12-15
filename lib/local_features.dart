@@ -57,7 +57,7 @@ class _ChatPanelState extends State<ChatPanel>{
     secureStore.read(key:'chatKey').then((v){if(mounted)setState(()=>key=v??'');}).catchError((Object e){if(mounted)setState(()=>error='无法读取安全存储，请重新设置密钥');});
   }
   @override void dispose(){input.dispose();scroll.dispose();super.dispose();}
-  Future<void> persist()=>widget.prefs.setString('chatSessions',jsonEncode(sessions));
+  Future<void> persist() async {await widget.prefs.setString('chatSessions',jsonEncode(sessions));}
   void bottom(){WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&scroll.hasClients)scroll.jumpTo(scroll.position.maxScrollExtent);});}
   Future<void> settings() async{
     String p=provider,k=key,m=model,u=endpoint;
@@ -98,7 +98,7 @@ class _ChatPanelState extends State<ChatPanel>{
       late http.Response response;
       if(provider=='gemini'){
         final contents=contextMessages.map((m)=>{'role':m['role']=='assistant'?'model':'user','parts':<Map<String,dynamic>>[{'text':m['content']}] }).toList();
-        if(base64Image!=null)contents.last['parts'] is List ? (contents.last['parts'] as List).add({'inline_data':{'mime_type':mime,'data':base64Image}}):null;
+        if(base64Image!=null){(contents.last['parts'] as List).add({'inline_data':{'mime_type':mime,'data':base64Image}});}
         response=await http.post(Uri.https('generativelanguage.googleapis.com','/v1beta/models/'+model+':generateContent'),headers:{'x-goog-api-key':key,'Content-Type':'application/json'},body:jsonEncode({'system_instruction':{'parts':[{'text':system}]},'contents':contents})).timeout(const Duration(seconds:120));
       }else{
         final uri=provider=='deepseek'?Uri.https('api.deepseek.com','/chat/completions'):provider=='doubao'?Uri.https('ark.cn-beijing.volces.com','/api/v3/chat/completions'):Uri.parse(endpoint);
