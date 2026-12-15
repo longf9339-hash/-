@@ -44,7 +44,13 @@ jobs:
           gradle.write_text(source)
           PY
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - run: flutter build apk --release
+      - name: Build APK with network retry
+        run: |
+          for delay in 30 90 180; do
+            if flutter build apk --release; then exit 0; fi
+            sleep "$delay"
+          done
+          flutter build apk --release
       - uses: actions/upload-artifact@v5
         with:
           name: KotobaNote-APK
