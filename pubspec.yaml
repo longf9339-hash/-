@@ -1,7 +1,7 @@
 name: kotoba_note
 description: Personal Japanese learning notebook.
 publish_to: 'none'
-version: 0.4.8+19
+version: 0.4.9+20
 environment:
   sdk: '>=3.5.0 <4.0.0'
 dependencies:
@@ -28,6 +28,8 @@ dependencies:
       ref: 976adf643a67c95a06cda77c25761c089dbb7aee
   kana_kit: 2.1.1
   fsrs: 2.0.1
+  flutter_slidable: ^3.1.2
+  flutter_staggered_grid_view: ^0.7.0
   crypto: ^3.0.6
 dev_dependencies:
   flutter_test:

@@ -20,7 +20,7 @@ class _ExampleSectionState extends State<ExampleSection>{
     final examples=s.data!;
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Divider(),
-      Text('例句',style:Theme.of(context).textTheme.titleMedium),
+      Row(children:[Icon(Icons.format_quote,color:Theme.of(context).colorScheme.primary),const SizedBox(width:8),Text('实用例句',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w700,color:Theme.of(context).colorScheme.primary))]),
       if(examples.isEmpty)const Text('本地语料暂无此词的例句，可使用下方 AI 用法解析补充。'),
       for(final e in examples.take(expanded?examples.length:3))ExampleItem(key:ValueKey(e['id']),entry:e,onSave:widget.onSave),
       if(examples.length>3)Center(child:TextButton.icon(onPressed:()=>setState(()=>expanded=!expanded),icon:Icon(expanded?Icons.expand_less:Icons.expand_more),label:Text(expanded?'收起例句':'查看更多例句（'+examples.length.toString()+'）'))),
