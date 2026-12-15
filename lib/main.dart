@@ -20,12 +20,24 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 
+ThemeData notebookTheme(Brightness brightness){
+  final scheme=ColorScheme.fromSeed(seedColor:const Color(0xff245ab8),brightness:brightness);
+  final base=ThemeData(colorScheme:scheme,useMaterial3:true);
+  return base.copyWith(
+    scaffoldBackgroundColor:scheme.surface,
+    appBarTheme:AppBarTheme(backgroundColor:scheme.surface,centerTitle:false,elevation:0,titleTextStyle:base.textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w800,color:scheme.onSurface)),
+    inputDecorationTheme:InputDecorationTheme(filled:true,fillColor:scheme.surfaceContainerHighest.withOpacity(.55),border:OutlineInputBorder(borderRadius:BorderRadius.circular(18),borderSide:BorderSide.none)),
+    navigationBarTheme:NavigationBarThemeData(height:70,backgroundColor:scheme.surfaceContainerLow,indicatorColor:scheme.primaryContainer,labelTextStyle:WidgetStatePropertyAll(base.textTheme.labelSmall?.copyWith(fontWeight:FontWeight.w600))),
+    dividerTheme:DividerThemeData(color:scheme.outlineVariant.withOpacity(.45)),
+    listTileTheme:const ListTileThemeData(contentPadding:EdgeInsets.symmetric(horizontal:16,vertical:5)),
+  );
+}
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
   appearance.value={'light':ThemeMode.light,'dark':ThemeMode.dark}[prefs.getString('appearance')]??ThemeMode.system;
   textScale.value=(prefs.getDouble('fontScale')??1).clamp(0.85,1.5).toDouble();
-  runApp(ValueListenableBuilder<ThemeMode>(valueListenable:appearance,builder:(_,mode,child)=>MaterialApp(debugShowCheckedModeBanner:false,title:'KotobaNote',themeMode:mode,theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xff245ab8)),useMaterial3:true),darkTheme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xff245ab8),brightness:Brightness.dark),useMaterial3:true),builder:(context,child)=>ValueListenableBuilder<double>(valueListenable:textScale,builder:(_,scale,__)=>MediaQuery(data:MediaQuery.of(context).copyWith(textScaler:TextScaler.linear(scale)),child:child!)),home:Notebook(prefs:prefs))));
+  runApp(ValueListenableBuilder<ThemeMode>(valueListenable:appearance,builder:(_,mode,child)=>MaterialApp(debugShowCheckedModeBanner:false,title:'KotobaNote',themeMode:mode,theme:notebookTheme(Brightness.light),darkTheme:notebookTheme(Brightness.dark),builder:(context,child)=>ValueListenableBuilder<double>(valueListenable:textScale,builder:(_,scale,__)=>MediaQuery(data:MediaQuery.of(context).copyWith(textScaler:TextScaler.linear(scale)),child:child!)),home:Notebook(prefs:prefs))));
 }
 typedef RowData = Map<String, dynamic>;
 Color readingColor(BuildContext context)=>Theme.of(context).brightness==Brightness.dark?const Color(0xff78d9cc):const Color(0xff087f78);
