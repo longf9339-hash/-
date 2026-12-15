@@ -58,9 +58,9 @@ class _ExampleItemState extends State<ExampleItem>{
   @override Widget build(BuildContext context){
     final ja=value('japanese'),cn=value('chinese'),en=value('english'),sense=value('sense');
     final meaning=cn.isNotEmpty?cn:translated.isNotEmpty?translated:en;
-    return Padding(padding:const EdgeInsets.only(top:12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    return Container(margin:const EdgeInsets.only(top:12),padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerLow,borderRadius:BorderRadius.circular(16),border:Border.all(color:Theme.of(context).colorScheme.outlineVariant)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       SelectableText.rich(highlighted(context)),
-      if(cn.isNotEmpty)SelectableText(cn)else...[
+      if(cn.isNotEmpty)Padding(padding:const EdgeInsets.only(top:8),child:SelectableText(cn,style:TextStyle(color:Theme.of(context).colorScheme.onSurfaceVariant,height:1.5)))else...[
         if(en.isNotEmpty)Text(en,style:Theme.of(context).textTheme.bodySmall),
         if(translated.isNotEmpty)SelectableText('机器翻译：'+translated),
         if(translated.isEmpty)TextButton(onPressed:busy?null:translate,child:Text(busy?'翻译中…':'离线翻译为中文')),
@@ -75,7 +75,6 @@ class _ExampleItemState extends State<ExampleItem>{
         TextButton(onPressed:()=>source(value('id')),child:Text(value('ja_author').isEmpty?'原句来源':'原句：'+value('ja_author'))),
         if(value('zh_id').isNotEmpty)TextButton(onPressed:()=>source(value('zh_id')),child:Text(value('zh_author').isEmpty?'译文来源':'译文：'+value('zh_author')))
       ]),
-      const Divider(height:1)
     ]));
   }
 }
