@@ -158,3 +158,29 @@ Future<String> translateOfficial(String engine,String text,bool japanese) async{
   }
   return translateOffline(text,japanese);
 }
+
+Map<String,String> conjugations(Entry entry){
+  final w=(entry['word']??'').toString(),p=(entry['pos']??'').toString().toLowerCase();
+  if(w.isEmpty)return {};
+  final isSuru=w.endsWith('する')&&(p.contains('vs')||p.contains('suru')||p.contains('verb')||w=='する');
+  if(isSuru){final base=w.substring(0,w.length-2);return {'原形':w,'ます形':base+'します','否定形':base+'しない','过去形':base+'した','て形':base+'して','可能形':base+'できる','意向形':base+'しよう','被动形':base+'される','使役形':base+'させる'};}
+  if(w=='来る'||w=='くる'){return {'原形':w,'ます形':'来ます（きます）','否定形':'来ない（こない）','过去形':'来た（きた）','て形':'来て（きて）','可能形':'来られる（こられる）','意向形':'来よう（こよう）'};}
+  if((p.contains('v1')||p.contains('ichidan')||p.contains('一段'))&&w.endsWith('る')){
+    final b=w.substring(0,w.length-1);
+    return {'原形':w,'ます形':b+'ます','否定形':b+'ない','过去形':b+'た','て形':b+'て','可能形':b+'られる','意向形':b+'よう','被动形':b+'られる','使役形':b+'させる'};
+  }
+  if(p.contains('v5')||p.contains('godan')||p.contains('五段')){
+    final last=w.substring(w.length-1),b=w.substring(0,w.length-1);
+    const forms={'う':['わ','い','え','お','って','った'],'く':['か','き','け','こ','いて','いた'],'ぐ':['が','ぎ','げ','ご','いで','いだ'],'す':['さ','し','せ','そ','して','した'],'つ':['た','ち','て','と','って','った'],'ぬ':['な','に','ね','の','んで','んだ'],'ぶ':['ば','び','べ','ぼ','んで','んだ'],'む':['ま','み','め','も','んで','んだ'],'る':['ら','り','れ','ろ','って','った']};
+    final f=forms[last];if(f==null)return {};
+    final iku=w=='行く'||w=='いく'||w=='逝く';
+    if(w=='ある'||w=='有る'||w=='在る')return {'原形':w,'ます形':'あります','否定形':'ない','过去形':'あった','て形':'あって'};
+    if(p.contains('v5aru')||p.contains('v5r-i')||p.contains('v5u-s'))return {};
+    return {'原形':w,'ます形':b+f[1]+'ます','否定形':b+f[0]+'ない','过去形':b+(iku?'った':f[5]),'て形':b+(iku?'って':f[4]),'可能形':b+f[2]+'る','意向形':b+f[3]+'う','被动形':b+f[0]+'れる','使役形':b+f[0]+'せる'};
+  }
+  if((p.contains('adj-i')||p.contains('i-adjective')||p.contains('い形容詞'))&&w.endsWith('い')){
+    final b=w=='いい'?'よ':w.substring(0,w.length-1);
+    return {'原形':w,'礼貌形':w+'です','否定形':b+'くない','过去形':b+'かった','连接形':b+'くて','副词形':b+'く'};
+  }
+  return {};
+}
