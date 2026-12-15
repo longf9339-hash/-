@@ -1,4 +1,4 @@
-# KotobaNote / ことばノート · 0.2.0
+# KotobaNote / ことばノート · 0.2.1
 安卓和 iOS 共用 Flutter 源码，蓝色 Material 3。个人使用原型，非正式生产服务。
 
 ## 功能
@@ -41,3 +41,6 @@ Actions → Build mobile prototype → Run workflow；下载 Artifacts。请勿�
 
 ## 验证范围
 `python -m unittest discover -s backend -v`：四项后端单元测试（同步合并、Ollama 响应解析、例句解析、输入校验）；AI 测试使用模拟响应。交付环境已实际用 Tesseract 成功识别一张合成中日文图片，尚未测复杂真实截图和竖排质量。未安装 Flutter/Ollama，未编译或运行手机端、未实测 AI 模型、未部署 HTTPS 服务或验证双端联网。不要把源码当成已上线的应用。
+
+## 直接 Gemini 接口（个人测试）
+右上角 AI 图标 → 输入自己的 Gemini API Key 和账号支持的模型名称 → 保存并测试。可在 https://aistudio.google.com/apikey 创建密钥。密钥仅保留在当前进程内，重启后需重新输入，不提交到 GitHub。图片和文本会发送至 Google，请勿上传敏感资料。免费额度及模型权限由 Google 决定，不能保证永久免费。正式分发应通过自己的安全后端代理。此模式无需自建后端即可使用 AI 识图、释义与造句；跨设备同步仍需部署原有后端，小红书自动获取仍未接通。安卓构建使用 JDK 21 修正第三方插件 Lint 对 Java 21 List.removeLast 的依赖，保留 Lint 检查。尚需实际构建及真实 API 密钥测试。
