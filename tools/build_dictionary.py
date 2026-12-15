@@ -1,19 +1,57 @@
-"""Build the offline Japanese-Chinese starter dictionary."""
-import json, pathlib, sqlite3
+"""Build Chinese-only offline dictionary from pinned Tomoshi open data."""
+import hashlib,json,pathlib,sqlite3,subprocess,tempfile,urllib.request,sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+URL="https://github.com/tomoshi-app/tomoshi-dict-data/releases/download/v2026-11-16/tomoshi-dict-open.db.zst"
+SHA="793d26a8963bff8b4dc39e83190d6f1608449f25aa5a8b5f9163c44e8c39b684"
+def strings(v):
+    if isinstance(v,str): return [v] if any('\u3400'<=c<='\u9fff' for c in v) else []
+    if isinstance(v,list): return [s for x in v for s in strings(x)]
+    if isinstance(v,dict): return [s for x in v.values() for s in strings(x)]
+    return []
 def main():
     target=ROOT/"assets"/"dictionary.sqlite"
     target.parent.mkdir(exist_ok=True)
     if target.exists(): target.unlink()
-    with sqlite3.connect(target) as db:
-        db.executescript("CREATE TABLE entries (word TEXT, reading TEXT, meaning TEXT, origin TEXT); CREATE TABLE forms (form TEXT, entry_id INTEGER);")
-        starter=json.loads((ROOT/"assets"/"starter_zh.json").read_text(encoding="utf-8"))
-        for word, reading, meaning in starter:
-            row=db.execute("INSERT INTO entries VALUES (?,?,?,?)",(word,reading,meaning,"KotobaNote 中文基础词库"))
-            db.executemany("INSERT INTO forms VALUES (?,?)",((f,row.lastrowid) for f in set((word,reading)) if f))
-        db.execute("CREATE INDEX forms_lookup ON forms(form)")
-        count=db.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
-        if count<1: raise RuntimeError("unexpected dictionary size")
-        db.execute("PRAGMA user_version=4")
-        print(f"Built {count} dictionary entries")
+    with tempfile.TemporaryDirectory() as tmp:
+        compressed=pathlib.Path(tmp)/"source.zst"
+        raw=pathlib.Path(tmp)/"source.db"
+        urllib.request.urlretrieve(URL,compressed)
+        if hashlib.sha256(compressed.read_bytes()).hexdigest()!=SHA: raise RuntimeError("Tomoshi checksum mismatch")
+        subprocess.check_call([sys.executable,"-m","pip","install","zstandard"])
+        import zstandard
+        with compressed.open("rb") as a,raw.open("wb") as b: zstandard.ZstdDecompressor().copy_stream(a,b)
+        with sqlite3.connect(raw) as src,sqlite3.connect(target) as db:
+            src.row_factory=sqlite3.Row
+            db.executescript("CREATE TABLE entries (word TEXT, reading TEXT, meaning TEXT, origin TEXT); CREATE TABLE forms (form TEXT, entry_id INTEGER);")
+            def columns(table): return [r[1] for r in src.execute("PRAGMA table_info("+table+")")]
+            def pick(cols, options): return next((x for x in options if x in cols),None)
+            ec=columns("entries"); fc=columns("forms"); zc=columns("zh_defs")
+            print("Source schema:",ec,fc,zc)
+            eid=pick(ec,["id","entry_id","seq"]); zid=pick(zc,["entry_id","id","seq"]); fid=pick(fc,["entry_id","id","seq"])
+            form=pick(fc,["form","text","surface","word"]); zd=pick(zc,["data","json","definition","gloss"])
+            if not all([eid,zid,fid,form,zd]): raise RuntimeError("Unsupported Tomoshi schema")
+            forms={}
+            for r in src.execute(f'SELECT "{fid}","{form}" FROM forms'):
+                forms.setdefault(r[0],[]).append(str(r[1]))
+            seen=set()
+            def add(word,reading,meaning,origin,variants):
+                row=db.execute("INSERT INTO entries VALUES (?,?,?,?)",(word,reading,meaning,origin))
+                db.executemany("INSERT INTO forms VALUES (?,?)",((f,row.lastrowid) for f in dict.fromkeys(variants) if f))
+                seen.update(variants)
+            for r in src.execute(f'SELECT "{zid}","{zd}" FROM zh_defs'):
+                variants=forms.get(r[0],[])
+                if not variants: continue
+                try: meaning="；".join(dict.fromkeys(strings(json.loads(r[1]))))
+                except (ValueError,TypeError): meaning="；".join(strings(r[1]))
+                if not meaning: continue
+                kana=[v for v in variants if all('\u3040'<=c<='\u30ff' for c in v)]
+                word=next((v for v in variants if v not in kana),variants[0])
+                add(word," / ".join(kana),meaning,"Tomoshi (Y1Z) / EDRDG · CC BY-SA 4.0",variants)
+            count=db.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
+            if count<200000: raise RuntimeError(f"Unexpected Tomoshi entry count: {count}")
+            for word,reading,meaning in json.loads((ROOT/"assets"/"starter_zh.json").read_text(encoding="utf-8")):
+                if word not in seen: add(word,reading,meaning,"KotobaNote 中文基础词库",[word,reading])
+            db.execute("CREATE INDEX forms_lookup ON forms(form)")
+            db.execute("PRAGMA user_version=5")
+            print(f"Built {count} Tomoshi Chinese entries")
 if __name__=="__main__": main()
