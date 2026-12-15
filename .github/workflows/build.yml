@@ -24,6 +24,22 @@ jobs:
       - run: flutter config --jdk-dir "$JAVA_HOME"
       - run: python3 tools/build_dictionary.py
       - run: flutter pub get
+      - name: Align file_picker Android compile SDK
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re
+          from urllib.parse import urlparse, unquote
+          config = pathlib.Path('.dart_tool/package_config.json').resolve()
+          package = next(p for p in json.loads(config.read_text())['packages'] if p['name'] == 'file_picker')
+          uri = urlparse(package['rootUri'])
+          root = pathlib.Path(unquote(uri.path)) if uri.scheme == 'file' else (config.parent / unquote(uri.path)).resolve()
+          gradle = root / 'android/build.gradle'
+          source = gradle.read_text()
+          source, count = re.subn(r'(?m)(\bcompileSdk(?:Version)?\s*=?\s*)34\b', r'\g<1>36', source)
+          if not count:
+              raise SystemExit('Expected file_picker compileSdk 34 not found; inspect dependency')
+          gradle.write_text(source)
+          PY
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v5
