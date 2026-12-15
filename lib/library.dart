@@ -29,7 +29,7 @@ class DictionaryStore {
   Future<Database> _openBuiltin() async {
     final dir=await getDatabasesPath();
     await Directory(dir).create(recursive:true);
-    final file=File('$dir/kotoba_zh_v8.sqlite');
+    final file=File('$dir/kotoba_zh_v9.sqlite');
     if(!await file.exists()){
       final asset=await rootBundle.load('assets/dictionary.sqlite');
       final tmp=File(file.path+'.tmp');
@@ -129,6 +129,19 @@ class DictionaryStore {
       }
     }
     return out;
+  }
+  Future<List<int>> pitchAccent(Entry entry) async {
+    try{
+      final db=await builtin();
+      final word=(entry['word']??'').toString(),reading=preferredReading(entry['reading'],word:word);
+      if(word.isEmpty||reading.isEmpty)return [];
+      final hira=const KanaKit().toHiragana(reading);
+      final rows=await db.rawQuery('SELECT positions FROM pitch_accent WHERE word=? AND reading=?',[word,hira]);
+      if(rows.isEmpty)return [];
+      final values=jsonDecode(rows.first['positions'].toString());
+      if(values is! List)return [];
+      return values.whereType<int>().where((n)=>n>=0).toSet().toList()..sort();
+    }catch(_){return [];}
   }
   Future<List<Entry>> examples(Entry entry) async{
     final db=await builtin();
