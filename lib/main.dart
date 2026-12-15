@@ -212,12 +212,21 @@ class _NotebookState extends State<Notebook> {
     try{final result=await api('/examples',{'word':r['word'],'meaning':r['meaning']??'','scenario':scenario});if(!mounted)return;final list=(result['examples'] as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();if(list.isEmpty){notify('未生成有效例句');return;}put(r['id'],{'extraExamples':list});notify('已生成 AI 例句，请核对');}catch(e){notify(e.toString());}finally{if(mounted)setState(()=>busy=false);}
   }
   void review(RowData r,bool known){final stage=known?((r['stage']??0) as int)+1:0;final days=[0,1,3,7,14,30];put(r['id'],{'stage':stage>5?5:stage,'due':DateTime.now().add(Duration(days:days[stage>5?5:stage])).millisecondsSinceEpoch});notify(known?'已安排下次复习':'已加入待复习');}
+  Widget learningText(String text)=>SelectableText(text,contextMenuBuilder:(c,state){
+    final selection=state.textEditingValue.selection;
+    final selected=selection.isValid&&!selection.isCollapsed?selection.textInside(state.textEditingValue.text):'';
+    return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[
+      ...state.contextMenuButtonItems,
+      if(selected.isNotEmpty)ContextMenuButtonItem(label:'翻译',onPressed:(){ContextMenuController.removeAny();openTranslation(selected);}),
+      if(selected.isNotEmpty)ContextMenuButtonItem(label:'查辞书',onPressed:(){ContextMenuController.removeAny();Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:saveFromDictionary,initial:selected)));})
+    ]);
+  });
   Widget card(RowData r,{bool reviewing=false})=>Card(
     margin:const EdgeInsets.symmetric(vertical:7),
     child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(children:[Expanded(child:Text(r['word']??'',style:Theme.of(context).textTheme.headlineSmall)),IconButton(onPressed:()=>put(r['id'],{'favorite':r['favorite']!=true}),icon:Icon(r['favorite']==true?Icons.bookmark:Icons.bookmark_border)),PopupMenuButton<String>(onSelected:(v){if(v=='delete')put(r['id'],{'deleted':true});},itemBuilder:(_)=>[const PopupMenuItem(value:'delete',child:Text('删除卡片'))])]),
       Text(r['reading']??'',style:TextStyle(color:Theme.of(context).colorScheme.primary)),
-      if(reviewing) ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('点击查看释义'),children:[SelectableText(r['meaning']??''),SelectableText(r['example']??''),SelectableText(r['translation']??'')]) else ...[const SizedBox(height:8),SelectableText(r['meaning']??''),if((r['example']??'')!='')...[const Divider(),SelectableText(r['example']),SelectableText(r['translation']??'')]],
+      if(reviewing) ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('点击查看释义'),children:[learningText(r['meaning']??''),learningText(r['example']??''),learningText(r['translation']??'')]) else ...[const SizedBox(height:8),SelectableText(r['meaning']??''),if((r['example']??'')!='')...[const Divider(),learningText(r['example']),learningText(r['translation']??'')]],
       if(!reviewing)...[for(final ex in (r['extraExamples'] as List? ?? [])) Padding(padding:const EdgeInsets.only(top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(ex['example']??''),Text(ex['translation']??'')])),TextButton.icon(onPressed:busy?null:()=>makeExamples(r),icon:const Icon(Icons.auto_awesome),label:const Text('AI 场景造句'))],
       if(r['demo']==true)const Text('示例内容',style:TextStyle(fontSize:12,color:Colors.grey)),
       if((r['origin']??'')!='')Text('出处：'+r['origin'].toString(),style:const TextStyle(fontSize:12)),
@@ -285,7 +294,7 @@ class _TranslationPageState extends State<TranslationPage>{
   @override void dispose(){input.dispose();output.dispose();super.dispose();}
   Future<void> run() async {
     final text=input.text.trim();if(text.isEmpty)return;
-    setState(()=>{busy=true,error=''});
+    setState((){busy=true;error='';});
     try{final result=await widget.translate(text);if(mounted)output.text=result;}
     catch(e){if(mounted)setState(()=>error=e.toString());}
     finally{if(mounted)setState(()=>busy=false);}
