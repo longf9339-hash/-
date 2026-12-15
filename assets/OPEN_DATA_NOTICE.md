@@ -84,3 +84,7 @@ under their own terms (see https://tomoshi.app/terms/).
 
 KanaKit: MIT, https://github.com/jeroen-meijer/kana_kit
 Dart FSRS: MIT, https://github.com/open-spaced-repetition/dart-fsrs
+
+Kuromoji 1.0.3 © Lexedia (MIT): https://github.com/Lexedia/kuromoji/tree/1.0.3 . IPADIC resources are from the upstream dict directory; the build preserves accompanying notices. Flutter asset loader adapted for mobile. Japanese Language Data © Justin Kindrix and contributors (CC BY-SA 4.0), revision 04014e06019fc9d4af76e6dbb64ec709fe863c4d: https://github.com/jkindrix/japanese-language-data . Grammar entries are unreviewed drafts in English; furigana alignment comes from Doublevil JmdictFurigana / EDRDG. Grammar JSON repackaged; ruby alignments imported into SQLite. Full source license included at assets/learning/LICENSE.txt.
+https://creativecommons.org/licenses/by-sa/4.0/
+https://github.com/Doublevil/JmdictFurigana
