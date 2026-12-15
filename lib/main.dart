@@ -212,7 +212,7 @@ class _NotebookState extends State<Notebook> {
     setState(()=>busy=true);
     try{final result=await api('/examples',{'word':r['word'],'meaning':r['meaning']??'','scenario':scenario});if(!mounted)return;final list=(result['examples'] as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();if(list.isEmpty){notify('未生成有效例句');return;}put(r['id'],{'extraExamples':list});notify('已生成 AI 例句，请核对');}catch(e){notify(e.toString());}finally{if(mounted)setState(()=>busy=false);}
   }
-  void review(RowData r,bool known){final stage=known?((r['stage']??0) as int)+1:0;final days=[0,1,3,7,14,30];put(r['id'],{'stage':stage>5?5:stage,'due':DateTime.now().add(Duration(days:days[stage>5?5:stage])).millisecondsSinceEpoch});notify(known?'已安排下次复习':'已加入待复习');}
+  void review(RowData r,bool known){final stage=known?((r['stage']??0) as int)+1:0;final days=[0,1,3,7,14,30];put(r['id'],{'missed':!known,'stage':stage>5?5:stage,'due':DateTime.now().add(Duration(days:days[stage>5?5:stage])).millisecondsSinceEpoch});notify(known?'已安排下次复习':'已加入待复习');}
   Widget learningText(String text)=>SelectableText(text,contextMenuBuilder:(c,state){
     final selection=state.textEditingValue.selection;
     final selected=selection.isValid&&!selection.isCollapsed?selection.textInside(state.textEditingValue.text):'';
@@ -225,7 +225,7 @@ class _NotebookState extends State<Notebook> {
   Widget card(RowData r,{bool reviewing=false})=>Card(
     margin:const EdgeInsets.symmetric(vertical:7),
     child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Row(children:[Expanded(child:Text(r['word']??'',style:Theme.of(context).textTheme.headlineSmall)),IconButton(onPressed:()=>put(r['id'],{'favorite':r['favorite']!=true}),icon:Icon(r['favorite']==true?Icons.bookmark:Icons.bookmark_border)),PopupMenuButton<String>(onSelected:(v){if(v=='delete')put(r['id'],{'deleted':true});},itemBuilder:(_)=>[const PopupMenuItem(value:'delete',child:Text('删除卡片'))])]),
+      Row(children:[if(tab==2&&batchMode)Checkbox(value:batchIds.contains(r['id']),onChanged:(v)=>setState((){if(v==true){batchIds.add(r['id'].toString());}else{batchIds.remove(r['id']);}})),Expanded(child:Text(r['word']??'',style:Theme.of(context).textTheme.headlineSmall)),IconButton(onPressed:()=>saveFromDictionary(r),icon:Icon(memberships(r).isNotEmpty?Icons.bookmark:Icons.bookmark_border)),PopupMenuButton<String>(onSelected:(v){if(v=='delete')put(r['id'],{'deleted':true});},itemBuilder:(_)=>[const PopupMenuItem(value:'delete',child:Text('删除卡片'))])]),
       Text(r['reading']??'',style:TextStyle(color:Theme.of(context).colorScheme.primary)),
       if(reviewing) ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('点击查看释义'),children:[learningText(r['meaning']??''),learningText(r['example']??''),learningText(r['translation']??'')]) else ...[const SizedBox(height:8),SelectableText(r['meaning']??''),if((r['example']??'')!='')...[const Divider(),learningText(r['example']),learningText(r['translation']??'')]],
       if(!reviewing)...[for(final ex in (r['extraExamples'] as List? ?? [])) Padding(padding:const EdgeInsets.only(top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[learningText(ex['example']??''),learningText(ex['translation']??'')])),TextButton.icon(onPressed:busy?null:()=>makeExamples(r),icon:const Icon(Icons.auto_awesome),label:const Text('AI 场景造句'))],
@@ -240,15 +240,65 @@ class _NotebookState extends State<Notebook> {
       return [result['translation'],result['analysis'],result['polite']].whereType<String>().join('\n\n');
     },onSave:saveFromDictionary)));
   }
-  void saveFromDictionary(Map<String,dynamic> entry) {
-    addCard({...entry,'favorite':true});
-    notify('已加入单词本');
+  String bookFilter='all', bookSort='recent';
+  bool bookReview=false, missedOnly=false, batchMode=false;
+  final Set<String> batchIds={};
+  Map<String,String> get wordbooks=>{'default':'默认单词本',for(final r in rows.values.where((r)=>r['kind']=='wordbook'&&r['deleted']!=true)) r['id'].toString():r['name'].toString()};
+  Set<String> memberships(RowData r){
+    final raw=r['books'];
+    return (raw is List?raw.map((v)=>v.toString()).toSet():r['favorite']==true?{'default'}:<String>{}).where((id)=>wordbooks.containsKey(id)).toSet();
   }
+  Future<String?> editBook([String? id]) async {
+    String name=id==null?'':wordbooks[id]??'';
+    final value=await showDialog<String>(context:context,builder:(c)=>AlertDialog(title:Text(id==null?'创建单词本':'重命名单词本'),content:TextFormField(initialValue:name,autofocus:true,onChanged:(v)=>name=v,decoration:const InputDecoration(labelText:'名称')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('取消')),FilledButton(onPressed:()=>Navigator.pop(c,name.trim()),child:const Text('保存'))]));
+    if(!mounted||value==null||value.isEmpty)return null;
+    if(wordbooks.entries.any((e)=>e.key!=id&&e.value==value)){notify('名称已存在');return null;}
+    final key=id??'wordbook:'+DateTime.now().microsecondsSinceEpoch.toString();
+    put(key,{'kind':'wordbook','name':value,'deleted':false});return key;
+  }
+  Future<void> deleteBook(String id) async {
+    final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('删除单词本？'),content:const Text('仅移除此分类，其他收藏及学习卡片仍保留。'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('删除'))]));
+    if(yes!=true||!mounted)return;
+    for(final r in cards.toList()){final m=memberships(r);if(m.remove(id)){put(r['id'],{'books':m.toList(),'favorite':m.isNotEmpty});}}
+    put(id,{'deleted':true});setState(()=>bookFilter='all');
+  }
+  Future<Set<String>?> chooseBooks(Set<String> initial) async {
+    final selected={...initial};
+    return showDialog<Set<String>>(context:context,builder:(c)=>StatefulBuilder(builder:(c,refresh)=>AlertDialog(title:const Text('收藏到单词本'),content:SizedBox(width:400,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      for(final b in wordbooks.entries) CheckboxListTile(title:Text(b.value),value:selected.contains(b.key),onChanged:(v)=>refresh((){if(v==true){selected.add(b.key);}else{selected.remove(b.key);}})),
+      TextButton.icon(onPressed:()async{final id=await editBook();if(id!=null&&c.mounted)refresh(()=>selected.add(id));},icon:const Icon(Icons.add),label:const Text('创建新单词本'))
+    ]))),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('取消')),FilledButton(onPressed:()=>Navigator.pop(c,selected),child:const Text('保存收藏'))])));
+  }
+  Future<void> saveFromDictionary(Map<String,dynamic> entry) async {
+    final word=(entry['word']??'').toString().trim(), reading=(entry['reading']??'').toString().trim();
+    if(word.isEmpty)return;
+    final id=idFor('card',word+'|'+reading);
+    final old=rows[id];
+    final selected=await chooseBooks(old==null?{'default'}:memberships(old));
+    if(selected==null||!mounted)return;
+    if(old==null&&selected.isEmpty)return;
+    final fields=<String,dynamic>{...entry};
+    fields.removeWhere((k,v)=>v==null||v=='');
+    addCard({...fields,'books':selected.toList(),'favorite':selected.isNotEmpty,'collectedAt':DateTime.now().millisecondsSinceEpoch});
+    notify(selected.isEmpty?'已取消收藏':'已保存收藏');
+  }
+  Future<void> batchEdit() async {
+    final selected=await chooseBooks(bookFilter=='all'?{'default'}:{bookFilter});
+    if(selected==null||!mounted)return;
+    for(final id in batchIds.toList()){if(rows[id]!=null)put(id,{'books':selected.toList(),'favorite':selected.isNotEmpty,'collectedAt':DateTime.now().millisecondsSinceEpoch});}
+    setState((){batchIds.clear();batchMode=false;});
+  }
+  Widget bookControls()=>Column(children:[
+    Row(children:[Expanded(child:DropdownButton<String>(isExpanded:true,value:wordbooks.containsKey(bookFilter)?bookFilter:'all',items:[const DropdownMenuItem(value:'all',child:Text('全部收藏')),for(final b in wordbooks.entries)DropdownMenuItem(value:b.key,child:Text(b.value+' ('+cards.where((r)=>memberships(r).contains(b.key)).length.toString()+')'))],onChanged:(v)=>setState((){bookFilter=v??'all';bookReview=false;batchIds.clear();}))),IconButton(tooltip:'创建单词本',onPressed:()=>editBook(),icon:const Icon(Icons.create_new_folder_outlined)),if(bookFilter!='all'&&bookFilter!='default')PopupMenuButton<String>(onSelected:(v){if(v=='rename'){editBook(bookFilter);}else{deleteBook(bookFilter);}},itemBuilder:(_)=>const [PopupMenuItem(value:'rename',child:Text('重命名')),PopupMenuItem(value:'delete',child:Text('删除单词本'))])]),
+    Wrap(spacing:8,children:[ChoiceChip(label:const Text('收藏时间'),selected:bookSort=='recent',onSelected:(_)=>setState(()=>bookSort='recent')),ChoiceChip(label:const Text('假名排序'),selected:bookSort=='kana',onSelected:(_)=>setState(()=>bookSort='kana')),ChoiceChip(label:const Text('随机复习'),selected:bookReview&&!missedOnly,onSelected:(v)=>setState((){bookReview=v;missedOnly=false;})),ChoiceChip(label:const Text('错词复习'),selected:bookReview&&missedOnly,onSelected:(v)=>setState((){bookReview=v;missedOnly=v;})),FilterChip(label:const Text('批量管理'),selected:batchMode,onSelected:(v)=>setState((){batchMode=v;batchIds.clear();}))]),
+    if(batchMode)TextButton(onPressed:batchIds.isEmpty?null:batchEdit,child:Text('移动 / 设置收藏分类 ('+batchIds.length.toString()+')'))
+  ]);
   @override Widget build(BuildContext context){
     final now=DateTime.now().millisecondsSinceEpoch;
     final due=cards.where((r)=>(r['due']??0)<=now).toList();
     final q=query.text.trim().toLowerCase();
-    final filtered=cards.where((r)=> (tab!=2||r['favorite']==true) && [r['word'],r['reading'],r['meaning']].any((s)=>s.toString().toLowerCase().contains(q))).toList();
+    final filtered=cards.where((r)=> (tab!=2||(memberships(r).isNotEmpty&&(bookFilter=='all'||memberships(r).contains(bookFilter))&&(!bookReview||!missedOnly||r['missed']==true))) && [r['word'],r['reading'],r['meaning']].any((s)=>s.toString().toLowerCase().contains(q))).toList();
+    if(tab==2){if(bookReview){filtered.shuffle();}else if(bookSort=='kana'){filtered.sort((a,b)=>(a['reading']??a['word']).toString().compareTo((b['reading']??b['word']).toString()));}else{filtered.sort((a,b)=>((b['collectedAt']??b['updated']??0) as int).compareTo((a['collectedAt']??a['updated']??0) as int));}}
     return Scaffold(
       appBar:AppBar(title:Text(['ことば発見','我的学习源','单词本','今日复习'][tab]),actions:[PopupMenuButton<String>(tooltip:'辞书与阅读',onSelected:(v){
         if(v=='translate')openTranslation();
@@ -268,12 +318,13 @@ class _NotebookState extends State<Notebook> {
         ])),
         Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:4),child:Row(children:[Text(status,style:Theme.of(context).textTheme.bodySmall),const Spacer(),Text('待复习 '+due.length.toString(),style:Theme.of(context).textTheme.bodySmall)])),
         if(tab==0||tab==2)Padding(padding:const EdgeInsets.all(12),child:TextField(controller:query,onChanged:(_)=>setState((){}),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:'搜索日语、假名或中文',border:OutlineInputBorder(borderRadius:BorderRadius.circular(16))))),
+        if(tab==2)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:bookControls()),
         Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(16,4,16,90),children:tab==1?[
           const Card(child:ListTile(title:Text('小红书学习源'),subtitle:Text('已支持保存订阅；自动抓取等待平台授权。'))),
           ...sources.map((r)=>Card(child:ListTile(leading:const Icon(Icons.person_outline),title:Text(r['name']),subtitle:Text(r['link']),onTap:busy?null:()=>importContent(originLink:r['link'].toString()),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()=>put(r['id'],{'deleted':true})))))
-        ] : tab==3 ? [if(due.isEmpty)const Center(child:Text('今天的复习已完成')),...due.take(10).map((r)=>card(r,reviewing:true))]:[if(filtered.isEmpty)const Center(child:Text('暂无学习卡片')),...filtered.map((r)=>card(r))]))
+        ] : tab==3 ? [if(due.isEmpty)const Center(child:Text('今天的复习已完成')),...due.take(10).map((r)=>card(r,reviewing:true))]:[if(filtered.isEmpty)const Center(child:Text('暂无学习卡片')),...filtered.map((r)=>card(r,reviewing:tab==2&&bookReview))]))
       ])),
-      floatingActionButton:tab==3?null:FloatingActionButton.extended(onPressed:busy?null:tab==1?addSource:()=>importContent(),icon:const Icon(Icons.add),label:Text(tab==1?'添加博主':'导入内容')),
+      floatingActionButton:tab==3?null:FloatingActionButton.extended(onPressed:busy?null:tab==1?addSource:tab==2?()=>editBook():()=>importContent(),icon:const Icon(Icons.add),label:Text(tab==1?'添加博主':tab==2?'创建单词本':'导入内容')),
       bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),destinations:const [NavigationDestination(icon:Icon(Icons.explore_outlined),label:'发现'),NavigationDestination(icon:Icon(Icons.people_outline),label:'学习源'),NavigationDestination(icon:Icon(Icons.bookmark_border),label:'单词本'),NavigationDestination(icon:Icon(Icons.school_outlined),label:'复习')])
     );
   }
