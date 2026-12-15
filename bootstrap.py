@@ -16,16 +16,22 @@ with info.open('rb') as f: data=plistlib.load(f)
 data['NSPhotoLibraryUsageDescription']='选择日语学习图片进行文字识别。'
 with info.open('wb') as f: plistlib.dump(data,f)
 
-# Bundle Japanese and Chinese OCR models for offline Android recognition.
+# Bundle the ML Kit models referenced by platform_text_recognition.
+# The plugin references all four scripts even though the UI exposes only
+# Japanese and Chinese. R8 requires the other classes at release build time.
 gradle=root/'android/app/build.gradle.kts'
-if gradle.exists():
-    s=gradle.read_text(encoding='utf-8')
-    if 'com.google.mlkit:text-recognition-japanese' not in s:
-        s += '\n\ndependencies {\n    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")\n    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")\n}\n'
-    gradle.write_text(s,encoding='utf-8')
-else:
+kotlin=gradle.exists()
+if not kotlin:
     gradle=root/'android/app/build.gradle'
-    s=gradle.read_text(encoding='utf-8')
-    if 'com.google.mlkit:text-recognition-japanese' not in s:
-        s += "\n\ndependencies {\n    implementation 'com.google.mlkit:text-recognition-japanese:16.0.1'\n    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'\n}\n"
+s=gradle.read_text(encoding='utf-8')
+coordinates=[
+    'com.google.mlkit:text-recognition-japanese:16.0.1',
+    'com.google.mlkit:text-recognition-chinese:16.0.1',
+    'com.google.mlkit:text-recognition-korean:16.0.1',
+    'com.google.mlkit:text-recognition-devanagari:16.0.1',
+]
+missing=[c for c in coordinates if c.rsplit(':',1)[0] not in s]
+if missing:
+    lines=[f'    implementation("{c}")' if kotlin else f"    implementation '{c}'" for c in missing]
+    s += '\n\ndependencies {\n' + '\n'.join(lines) + '\n}\n'
     gradle.write_text(s,encoding='utf-8')
