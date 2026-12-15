@@ -105,6 +105,22 @@ class DictionaryStore {
     }
     return out;
   }
+  Future<Map<String,List<Map<String,Object?>>>> enrichment(Entry entry) async {
+    final db=await builtin(), id=entry['source_id']?.toString()??'', word=entry['word']?.toString()??'';
+    final out=<String,List<Map<String,Object?>>>{};
+    for(final t in {'jpn_defs':'日语释义','zh_variant_note':'写法辨析','word_relations_analysis':'近义词及语体辨析','verb_pairs':'自他动词配对','verb_pairs_note':'自他动词辨析','vocab_jlpt':'JLPT 参考等级','freq_rank':'词频参考','cn_contrast':'中日词汇辨析'}.entries){
+      try{
+        final cols=(await db.rawQuery('PRAGMA table_info("'+t.key+'")')).map((r)=>r['name'].toString()).toSet();
+        final conditions=<String>[],args=<Object?>[];
+        if(id.isNotEmpty){for(final c in ['entry_id','id','from_id','to_id','transitive_id','intransitive_id','trans_id','intrans_id','entry_id_a','entry_id_b','source_id','target_id']){if(cols.contains(c)){conditions.add('"$c" IN (?,?)');args.addAll([id,int.tryParse(id)??id]);}}}
+        for(final c in ['word','term','ja','keyword','headword']){if(cols.contains(c)&&word.isNotEmpty){conditions.add('"$c"=?');args.add(word);}}
+        if(conditions.isEmpty)continue;
+        final rows=await db.rawQuery('SELECT * FROM "'+t.key+'" WHERE '+conditions.join(' OR ')+' LIMIT 4',args);
+        if(rows.isNotEmpty)out[t.value]=rows;
+      }catch(_){}
+    }
+    return out;
+  }
   Future<void> insert(String origin,List<Entry> entries) async {
     final db=await custom();
     await db.transaction((txn) async {
