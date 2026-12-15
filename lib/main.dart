@@ -467,6 +467,28 @@ class _NotebookState extends State<Notebook> {
       ListTile(title:const Text('恢复 JSON 备份'),onTap:(){Navigator.pop(c);backup(restore:true);})
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('关闭'))])));
   }
+  Future<void> studyTopics() async{
+    final choice=await showDialog<String>(context:context,builder:(c)=>SimpleDialog(title:const Text('专题词汇'),children:[
+      for(final level in ['N1','N2','N3','N4','N5'])SimpleDialogOption(onPressed:()=>Navigator.pop(c,level),child:Text('JLPT '+level+'（参考等级）')),
+      SimpleDialogOption(onPressed:()=>Navigator.pop(c,'medical'),child:const Text('医疗护理日语'))
+    ]));
+    if(choice==null||!mounted)return;
+    final result=<RowData>[];
+    try{
+      if(choice=='medical'){
+        for(final word in ['申し送り','誤嚥','褥瘡','喀痰','吸引','経管栄養','体位変換','浮腫','発赤','疼痛','意識障害','呼吸困難','血圧','脈拍','尿量','点滴','輸液','採血','服薬','転倒','離床','介助','排泄','看護計画','急変','観察','経過観察','嚥下','清拭','入浴介助']){
+          final found=await DictionaryStore.instance.search(word);final exact=found.where((r)=>r['word']==word).toList();
+          if(exact.isNotEmpty)result.add(exact.first);
+        }
+      }else{
+        final db=await DictionaryStore.instance.builtin();
+        final rows=await db.rawQuery('SELECT * FROM entries WHERE upper(jlpt)=? OR jlpt=? ORDER BY RANDOM() LIMIT 100',[choice,choice.substring(1)]);
+        result.addAll(rows.map((r)=>Map<String,dynamic>.from(r)));
+      }
+      if(!mounted)return;
+      await Navigator.push(context,MaterialPageRoute(builder:(c)=>Scaffold(appBar:AppBar(title:Text(choice=='medical'?'医疗护理日语':'JLPT '+choice+' 参考词汇')),body:ListView(children:[if(result.isEmpty)const ListTile(title:Text('此分类暂无可识别数据')),for(final r in result)ListTile(title:Text(r['word'].toString()),subtitle:Text(r['meaning'].toString(),maxLines:2,overflow:TextOverflow.ellipsis),onTap:()=>openDetail(r),trailing:IconButton(icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>saveFromDictionary(r)))]))));
+    }catch(e){notify('专题加载失败：'+e.toString());}
+  }
   Future<void> studyStats() async{
     final now=DateTime.now(), saved=cards.where((r)=>memberships(r).isNotEmpty).toList();
     final today=DateTime(now.year,now.month,now.day).millisecondsSinceEpoch;
@@ -532,6 +554,7 @@ class _NotebookState extends State<Notebook> {
         if(v=='localsettings')localSettings();
         if(v=='studyreview')studyReview();
         if(v=='studystats')studyStats();
+        if(v=='studytopics')studyTopics();
         if(v=='ai')configureAI();
         if(v=='syncsettings')configure();
         if(v=='syncnow')sync();
@@ -539,6 +562,7 @@ class _NotebookState extends State<Notebook> {
         if(v=='dictionary')Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:saveFromDictionary)));
         if(v=='books')Navigator.push(context,MaterialPageRoute(builder:(_)=>BooksPage(onSave:saveFromDictionary)));
       },itemBuilder:(_)=>const [
+        PopupMenuItem(value:'studytopics',child:ListTile(leading:Icon(Icons.category_outlined),title:Text('专题词汇 / JLPT'))),
         PopupMenuItem(value:'studystats',child:ListTile(leading:Icon(Icons.bar_chart),title:Text('学习统计'))),
         PopupMenuItem(value:'studyreview',child:ListTile(leading:Icon(Icons.school_outlined),title:Text('FSRS 智能复习'))),
         PopupMenuItem(value:'localsettings',child:ListTile(leading:Icon(Icons.settings),title:Text('软件设置'))),
