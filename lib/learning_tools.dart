@@ -8,7 +8,7 @@ import 'local_features.dart';
 
 class SentenceAnalysisPage extends StatefulWidget{
   final String initial;
-  final SaveEntry onSave;
+  final Future<void> Function(List<Entry>) onSave;
   final Future<void> Function(String) lookup;
   const SentenceAnalysisPage({super.key,this.initial='',required this.onSave,required this.lookup});
   @override State<SentenceAnalysisPage> createState()=>_SentenceAnalysisPageState();
@@ -45,7 +45,7 @@ class _SentenceAnalysisPageState extends State<SentenceAnalysisPage>{
     if(original.isNotEmpty)Wrap(children:[TextButton.icon(onPressed:()=>translateSelection?.call(original),icon:const Icon(Icons.translate),label:const Text('全文翻译')),TextButton.icon(onPressed:()=>speakText(original),icon:const Icon(Icons.volume_up),label:const Text('朗读')),TextButton.icon(onPressed:()=>Clipboard.setData(ClipboardData(text:original)),icon:const Icon(Icons.copy),label:const Text('复制'))]),
     const Divider(),Text('推荐学习词汇 ('+words.length.toString()+')'),
     for(int i=0;i<words.length;i++)CheckboxListTile(value:chosen.contains(i),onChanged:(v)=>setState((){if(v==true){chosen.add(i);}else{chosen.remove(i);}}),title:Text(words[i]['word'].toString()),subtitle:Text([words[i]['reading'],words[i]['meaning']].whereType<String>().join('  ')),secondary:IconButton(onPressed:()=>widget.lookup(words[i]['word'].toString()),icon:const Icon(Icons.search))),
-    if(words.isNotEmpty)TextButton(onPressed:chosen.isEmpty?null:()async{for(final i in chosen.toList()){widget.onSave(words[i]);await Future<void>.delayed(const Duration(milliseconds:100));}if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('已发起收藏，请确认单词本选择')));},child:const Text('收藏选中词汇')),
+    if(words.isNotEmpty)TextButton(onPressed:chosen.isEmpty?null:()async{await widget.onSave(chosen.map((i)=>words[i]).toList());},child:const Text('收藏选中词汇')),
     const Text('假名、分词及原形由 IPADIC / Kuromoji 自动分析，专有名词、错字及歧义可能需要人工核对。')
   ]));
 }
