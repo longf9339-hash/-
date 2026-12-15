@@ -5,8 +5,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kotoba_note/dictionary_display.dart';
 import 'package:kotoba_note/pitch_diagram.dart';
 import 'package:kotoba_note/yomitan_import.dart';
+import 'package:kotoba_note/study_extras.dart';
 
 void main(){
+  test('subtitle cleanup and TSV exchange',(){
+    expect(subtitleText('WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n<v A>こんにちは</v>\nこんにちは\n'), 'こんにちは');
+    final rows=parseStudyTsv('#separator:tab\n食べる\tたべる\t吃\n食べる\tたべる\t吃\n');
+    expect(rows.length,1);expect(rows.first['reading'],'たべる');
+    expect(exportStudyTsv(rows), '#separator:tab\n食べる\tたべる\t吃');
+    expect(textAgreement('こんにちは','こんにちは'),100);
+    expect(textAgreement('あいう','あい'),67);
+  });
   test('one kana display, distinct readings retained',(){
     expect(distinctReadings('たべる / タベル',word:'食べる'),['たべる']);
     expect(preferredReading('コーヒー / こーひー',word:'コーヒー'),'コーヒー');

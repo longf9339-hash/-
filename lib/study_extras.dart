@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
+import 'morphology.dart';
 import 'library.dart';
 import 'local_features.dart';
 import 'dictionary_display.dart';
@@ -31,6 +33,17 @@ String subtitleText(String text){
     if(cleaned.isNotEmpty&&(lines.isEmpty||lines.last!=cleaned))lines.add(cleaned);
   }
   return lines.join('\n');
+}
+int textAgreement(String a,String b){
+  final x=a.runes.toList(),y=b.runes.toList();if(x.isEmpty||y.isEmpty)return 0;
+  var prior=List<int>.generate(y.length+1,(i)=>i);
+  for(int i=1;i<=x.length;i++){final next=<int>[i];for(int j=1;j<=y.length;j++){final values=[prior[j]+1,next[j-1]+1,prior[j-1]+(x[i-1]==y[j-1]?0:1)]..sort();next.add(values.first);}prior=next;}
+  final longest=x.length>y.length?x.length:y.length;return (100*(1-prior.last/longest)).round();
+}
+Future<int> readingAgreement(String a,String b) async{
+  String clean(String v)=>v.replaceAll(RegExp(r'[\s、。！？,.!?・「」『』]'),'');
+  Future<String> kana(String v) async{final tokens=await Morphology.analyze(v);return clean(tokens.map((t){final reading=Morphology.reading(t);return reading.isEmpty?(t['surface_form']??'').toString():reading;}).join());}
+  try{return textAgreement(await kana(a),await kana(b));}catch(_){return textAgreement(clean(a),clean(b));}
 }
 const studyNuances=<String,List<String>>{
  '気まずい':['日常口语','人际关系或现场气氛令人尴尬。','気まずい雰囲気／気まずくなる','昨日、彼と喧嘩したんだって？｜うん、今ちょっと気まずいんだよね。','恥ずかしい','居心地が悪い'],
@@ -81,8 +94,28 @@ class StudyExtrasPage extends StatefulWidget{
  @override State<StudyExtrasPage> createState()=>_StudyExtrasPageState();
 }
 class _StudyExtrasPageState extends State<StudyExtrasPage>{
- final input=TextEditingController();String message='';
- @override void dispose(){input.dispose();super.dispose();}
+ final input=TextEditingController();String message='',recognized='',target='';
+ final recognizer=stt.SpeechToText();
+ bool listening=false,starting=false;
+ int? agreement;
+ @override void dispose(){recognizer.cancel();input.dispose();super.dispose();}
+ Future<void> startRecognition() async{
+   final phrase=selected.trim();if(phrase.isEmpty||phrase.runes.length>150){setState(()=>message='请选择 150 字以内的短句进行跟读。');return;}
+   setState((){starting=true;message='';recognized='';target=phrase;agreement=null;});
+   try{
+     await speech.stop();
+     final available=await recognizer.initialize(onError:(e){if(mounted)setState((){message='识别不可用：'+e.errorMsg;listening=false;});},onStatus:(status){if(mounted)setState(()=>listening=status=='listening');});
+     if(!available){if(mounted)setState(()=>message='系统语音识别不可用或权限未授予。');return;}
+     final locales=await recognizer.locales();
+     final japanese=locales.where((l)=>l.localeId.toLowerCase().startsWith('ja')).toList();
+     if(japanese.isEmpty){if(mounted)setState(()=>message='系统没有日语识别语言，请先安装或启用日语。');return;}
+     await recognizer.listen(localeId:japanese.first.localeId,listenFor:const Duration(seconds:30),pauseFor:const Duration(seconds:3),onResult:(result) async{
+       if(!mounted)return;setState(()=>recognized=result.recognizedWords);
+       if(result.finalResult){final score=await readingAgreement(target,result.recognizedWords);if(mounted)setState(()=>agreement=score);}
+     });
+   }catch(e){if(mounted)setState(()=>message='无法开始识别：'+e.toString());}
+   finally{if(mounted)setState(()=>starting=false);}
+ }
  Future<void> importSubtitle() async{try{final picked=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['srt','vtt','txt'],withData:true);if(picked==null)return;final file=picked.files.single;if(file.size>1024*1024)throw Exception('字幕超过 1 MB');final text=subtitleText(utf8.decode(file.bytes??await File(file.path!).readAsBytes()));if(!mounted)return;setState((){input.text=text;message='已提取字幕文本，选择片段分析（每次最多 6000 字）。';});}catch(e){if(mounted)setState(()=>message=e.toString());}}
  String get selected{final sel=input.selection;return sel.isValid&&!sel.isCollapsed?sel.textInside(input.text):input.text;}
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('沉浸学习')),body:ListView(padding:const EdgeInsets.all(16),children:[
@@ -99,7 +132,12 @@ class _StudyExtrasPageState extends State<StudyExtrasPage>{
  OutlinedButton.icon(onPressed:()=>speakText(String.fromCharCodes(selected.runes.take(1000))),icon:const Icon(Icons.volume_up),label:const Text('跟读示范')),
  OutlinedButton.icon(onPressed:()=>speakText(String.fromCharCodes(selected.runes.take(1000))),icon:const Icon(Icons.replay),label:const Text('重复播放')),
  ]),
- const Text('跟读模式使用系统日语语音；暂不录音或自动评分。'),
+ const Text('跟读识别使用系统语音服务，可能需要联网。仅在主动点击后开启麦克风，不保存录音。'),
+ FilledButton.tonalIcon(onPressed:starting?null:listening?()=>recognizer.stop():startRecognition,icon:Icon(listening?Icons.stop:Icons.mic),label:Text(listening?'结束跟读识别':'开始跟读识别')),
+ if(target.isNotEmpty)Text('目标：'+target),
+ if(recognized.isNotEmpty)SelectableText('识别：'+recognized),
+ if(agreement!=null)Text('文本匹配参考：'+agreement.toString()+'%（不是音调或发音准确度评分）'),
+ if(message.isNotEmpty)Text(message),
  const Divider(),Text('近义辨析小课堂',style:Theme.of(context).textTheme.titleLarge),
  for(final word in studyNuances.keys)NuanceCard(word:word,lookup:widget.lookup)
  ]));

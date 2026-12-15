@@ -63,3 +63,15 @@ if 'android.intent.action.TTS_SERVICE' not in source:
     else:
         source=source.replace('</manifest>','<queries>'+query+'</queries></manifest>',1)
     manifest.write_text(source,encoding='utf-8')
+
+# Request microphone and speech recognition permissions only for explicit shadowing practice.
+source=manifest.read_text(encoding='utf-8')
+if 'android.permission.RECORD_AUDIO' not in source:
+    source=source.replace('<application','<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <application',1)
+if 'android.speech.RecognitionService' not in source:
+    source=source.replace('</queries>','<intent><action android:name="android.speech.RecognitionService" /></intent></queries>',1)
+manifest.write_text(source,encoding='utf-8')
+with info.open('rb') as f: data=plistlib.load(f)
+data['NSMicrophoneUsageDescription']='仅在主动开始日语跟读时使用麦克风。'
+data['NSSpeechRecognitionUsageDescription']='将跟读内容转换为文字，提供文本匹配参考。'
+with info.open('wb') as f: plistlib.dump(data,f)

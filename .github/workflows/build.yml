@@ -107,6 +107,8 @@ jobs:
           PY
           sha256sum "$apk" > android-apk-sha256.txt
           echo "APK signature verified against pinned certificate."
+      - name: Report APK size and largest packaged resources
+        run: python3 tools/package_size.py build/app/outputs/flutter-apk/app-release.apk android-size.txt
       - uses: actions/upload-artifact@v5
         with:
           name: KotobaNote-APK
@@ -114,6 +116,7 @@ jobs:
             build/app/outputs/flutter-apk/app-release.apk
             android-signing-certificate.txt
             android-apk-sha256.txt
+            android-size.txt
   ios:
     runs-on: macos-latest
     steps:
@@ -145,7 +148,11 @@ jobs:
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qry KotobaNote-unsigned.ipa Payload
+      - name: Report IPA size and largest packaged resources
+        run: python3 tools/package_size.py KotobaNote-unsigned.ipa ios-size.txt
       - uses: actions/upload-artifact@v5
         with:
           name: KotobaNote-iOS-unsigned
-          path: KotobaNote-unsigned.ipa
+          path: |
+            KotobaNote-unsigned.ipa
+            ios-size.txt
