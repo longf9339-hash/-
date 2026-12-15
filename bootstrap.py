@@ -35,3 +35,31 @@ if missing:
     lines=[f'    implementation("{c}")' if kotlin else f"    implementation '{c}'" for c in missing]
     s += '\n\ndependencies {\n' + '\n'.join(lines) + '\n}\n'
     gradle.write_text(s,encoding='utf-8')
+
+# The SwiftPM ML Kit translation package requires iOS 15 and ObjC linking.
+import re
+project=root/'ios/Runner.xcodeproj/project.pbxproj'
+source=project.read_text(encoding='utf-8')
+source=re.sub(r'IPHONEOS_DEPLOYMENT_TARGET = ([0-9.]+);',lambda m:'IPHONEOS_DEPLOYMENT_TARGET = '+('15.0' if float(m.group(1))<15 else m.group(1))+';',source)
+project.write_text(source,encoding='utf-8')
+for config in ('Debug','Release','Profile'):
+    xc=root/f'ios/Flutter/{config}.xcconfig'
+    if xc.exists():
+        source=xc.read_text(encoding='utf-8')
+        if '-all_load' not in source:
+            source+='\nOTHER_LDFLAGS = $(inherited) -ObjC -all_load\n'
+            xc.write_text(source,encoding='utf-8')
+pod=root/'ios/Podfile'
+if pod.exists():
+    source=pod.read_text(encoding='utf-8')
+    source=re.sub(r"(?m)^\s*#?\s*platform :ios, ['\"][0-9.]+['\"]", "platform :ios, '15.0'",source)
+    pod.write_text(source,encoding='utf-8')
+# Android 11+ visibility for the system speech engine.
+source=manifest.read_text(encoding='utf-8')
+if 'android.intent.action.TTS_SERVICE' not in source:
+    query='<intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>'
+    if '</queries>' in source:
+        source=source.replace('</queries>',query+'</queries>',1)
+    else:
+        source=source.replace('</manifest>','<queries>'+query+'</queries></manifest>',1)
+    manifest.write_text(source,encoding='utf-8')
