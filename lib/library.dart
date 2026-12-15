@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'morphology.dart';
 import 'package:kana_kit/kana_kit.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -81,6 +82,28 @@ class DictionaryStore {
   Future<List<Entry>> extractWords(String text,{int limit=100,bool full=false}) async {
     text=text.replaceAll(RegExp(r'https?://\S+|[@#＠＃][^\s]+'),' ').replaceAll(RegExp(r'(?m)^.*(?:小红书|小紅書|フォロー|いいね|点赞|关注|复制链接|打开APP).*$'),' ');
     final db=await builtin();
+    if(!full){
+      try{
+        final tokens=await Morphology.analyze(text);
+        final result=<Entry>[],seen=<String>{};
+        final terms=<String>{};
+        for(final t in tokens){if(Morphology.meaningful(t)){final base=Morphology.base(t);if(base.isNotEmpty)terms.add(base);}}
+        final lookup=<String,Entry>{};
+        final list=terms.toList();
+        for(int offset=0;offset<list.length;offset+=200){
+          final batch=list.skip(offset).take(200).toList();
+          final sql='SELECT f.form,e.* FROM forms f JOIN entries e ON e.rowid=f.entry_id WHERE f.form IN ('+List.filled(batch.length,'?').join(',')+') ORDER BY CASE WHEN e.word=f.form THEN 0 ELSE 1 END,e.rowid';
+          for(final r in await db.rawQuery(sql,batch)){final key=r['form'].toString();final item=Map<String,dynamic>.from(r)..remove('form');if(valuable(item))lookup.putIfAbsent(key,()=>item);}
+        }
+        for(final t in tokens){
+          if(!Morphology.meaningful(t))continue;
+          final base=Morphology.base(t),item=lookup[base];
+          if(item!=null&&seen.add(item['word'].toString()+'|'+item['reading'].toString()))result.add({...item,'matchedFrom':t['surface_form'],'morphologyPos':t['pos']});
+          if(result.length>=limit)break;
+        }
+        if(result.isNotEmpty)return result;
+      }catch(e){debugPrint('Morphology fallback: '+e.toString());}
+    }
     final fragments=RegExp(r'[\u3040-\u30ff\u3400-\u9fff々ー]+').allMatches(text).map((m)=>m.group(0)!).take(120);
     final phrases=<String>[];
     for(final f in fragments){if(f.length>300){phrases.add(f.substring(0,300));}else{phrases.add(f);}}
@@ -104,6 +127,31 @@ class DictionaryStore {
       }
     }
     return out;
+  }
+  Future<List<String>> kanjiStrokes(String char) async{
+    final db=await builtin();
+    final cols=(await db.rawQuery('PRAGMA table_info(kanji_strokes)')).map((r)=>r['name'].toString()).toSet();
+    final keys=['kanji','literal','character','char','word','codepoint','unicode','id'].where(cols.contains).toList();
+    if(keys.isEmpty)return [];
+    final code=char.runes.first,hex=char.runes.first.toRadixString(16);
+    final conditions=keys.map((k)=>'"$k" IN (?,?,?,?)').join(' OR ');
+    final args=<Object?>[for(final k in keys)...[char,code,hex,hex.padLeft(5,'0')]];
+    final order=['stroke_index','stroke_order','stroke_no','stroke_num','idx','seq','n','ordinal','position'].where(cols.contains).firstOrNull;
+    final rows=await db.rawQuery('SELECT * FROM kanji_strokes WHERE '+conditions+(order==null?'':' ORDER BY "$order"')+' LIMIT 100',args);
+    final result=<String>[];
+    final pattern=RegExp(r'^[Mm][0-9.,\s+\-EeMmLlHhVvCcSsQqTtAaZz]+$');
+    void collect(dynamic value){
+      if(value is List){for(final v in value){collect(v);}}
+      else if(value is Map){for(final e in value.entries){if(['d','path','paths','strokes','stroke_paths','data','svg_path'].contains(e.key.toString()))collect(e.value);}}
+      else if(value is String){
+        final v=value.trim();
+        if(pattern.hasMatch(v)){result.add(v);return;}
+        if(v.startsWith('[')||v.startsWith('{')){try{collect(jsonDecode(v));}catch(_){}}
+        else if(v.contains('<path')){for(final m in RegExp(r'''<path\b[^>]*\bd=["']([^"']+)["']''').allMatches(v)){collect(m.group(1));}}
+      }
+    }
+    for(final row in rows){for(final key in ['d','path','paths','strokes','stroke_paths','data','svg','svg_path']){if(row[key]!=null)collect(row[key]);}}
+    return result.toSet().toList();
   }
   Future<Map<String,List<Map<String,Object?>>>> enrichment(Entry entry) async {
     final db=await builtin(), id=entry['source_id']?.toString()??'', word=entry['word']?.toString()??'';
