@@ -50,3 +50,7 @@ Actions → Build mobile prototype → Run workflow；下载 Artifacts。请勿�
 
 ## 0.3.0 辞书和本地 EPUB
 构建前运行 `python3 tools/build_dictionary.py`（Windows: `python tools/build_dictionary.py`），生成 SQLite 中日离线词库，目前内置 60 条原创日中常用词，不再打包英文 JMdict。日中扩展可自行导入 UTF-8 JSON（`{"日語":"中文释义"}` 或 `[{"word":"日語","reading":"にほんご","meaning":"日语"}]`）、TSV（单词、假名、释义）或手动新增。词库按文件名称分组，可删自建词库；不支持 MDX/MDD。在线查询按钮打开浏览器的搜索结果，不抓取收费辞书。书架可导入无 DRM 的 EPUB，文件解析为本地章节文本，不联网，保存章节和字体大小，选择文字后查词并收藏。首版不还原原始 CSS、插图、竖排、ruby 注音或复杂版式；不支持 DRM。书籍和词库仅本机保存，不上传服务器；收藏进入已有同步机制。新功能尚未手机实测。
+
+
+## Tomoshi 中日词库
+数据来源：Tomoshi (Y1Z) / EDRDG，https://github.com/tomoshi-app/tomoshi-dict-data/releases/tag/v2026-11-16 。许可 CC BY-SA 4.0：https://creativecommons.org/licenses/by-sa/4.0/ 。上游声明：https://github.com/tomoshi-app/tomoshi-dict-data/blob/main/NOTICE.md 。本项目提取简体中文释义及日语词形，转换为 SQLite 查询结构，衍生词库同许可；不含英文词库、专有例句或重音数据。源转换脚本见 tools/build_dictionary.py。网页版翻译使用外部浏览器及手动复制粘贴；API 翻译需要配置密钥。
