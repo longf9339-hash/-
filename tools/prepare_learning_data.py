@@ -47,6 +47,16 @@ def main():
         if matched<1000:raise RuntimeError('Unexpected JLPT match count: '+str(matched))
         print(f'Kanjium: {len(accents)} word/reading pairs; JLPT: {matched} matched vocabulary rows')
 
+        # Prefer morphologically tokenized formal corpus frequency rather than substring counts.
+        freq=json.loads(download('data/enrichment/frequency-wikipedia.json'))['entries']
+        db.execute('CREATE TABLE IF NOT EXISTS learning_frequency(word TEXT,reading TEXT,rank INTEGER,PRIMARY KEY(word,reading))')
+        db.executemany('INSERT OR REPLACE INTO learning_frequency VALUES(?,?,?)',((r['text'],hira(r['reading']),r['rank']) for r in freq if r.get('text') and r.get('reading') and isinstance(r.get('rank'),int)))
+        db.execute('CREATE INDEX IF NOT EXISTS learning_frequency_rank ON learning_frequency(rank)')
+        # Map each form and reading to the best available corpus rank.
+        db.execute('CREATE TABLE IF NOT EXISTS recommendation_rank(entry_id INTEGER PRIMARY KEY,rank INTEGER NOT NULL)')
+        db.execute("""INSERT OR REPLACE INTO recommendation_rank SELECT e.rowid,MIN(f.rank) FROM entries e JOIN forms x ON x.entry_id=e.rowid JOIN learning_frequency f ON f.word=x.form WHERE instr(' / '||e.reading||' / ',' / '||f.reading||' / ')>0 OR e.word=f.word AND e.reading=f.reading GROUP BY e.rowid""")
+        db.execute('CREATE INDEX IF NOT EXISTS recommendation_rank_order ON recommendation_rank(rank)')
+        print('Ranked vocabulary:',db.execute('SELECT count(*) FROM recommendation_rank').fetchone()[0])
     (target/'LICENSE.txt').write_bytes(download('LICENSE'))
     print('Prepared grammar and furigana from Japanese Language Data '+REV)
 if __name__=='__main__':main()
