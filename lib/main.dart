@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:fsrs/fsrs.dart' as fsrs;
 import 'package:kana_kit/kana_kit.dart';
 import 'local_features.dart';
+import 'learning_tools.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -65,6 +66,7 @@ class _NotebookState extends State<Notebook> {
   @override void initState() {
     super.initState();
     translateSelection=openTranslation;
+    analyzeSelection=openAnalysis;
     try{imports.addAll((jsonDecode(widget.prefs.getString('imports')??'[]') as List).whereType<Map>().map((r)=>Map<String,dynamic>.from(r)));}catch(_){}
     secureStore.read(key:'studyKey').then((v){if(mounted&&v!=null&&v.isNotEmpty)setState((){geminiKey=v;aiProvider=widget.prefs.getString('studyProvider')??'doubao';geminiModel=widget.prefs.getString('studyModel')??'';});}).catchError((Object e){});
 
@@ -86,7 +88,7 @@ class _NotebookState extends State<Notebook> {
     timer = Timer.periodic(const Duration(minutes: 5), (_) => sync(quiet:true));
     if (server.isNotEmpty && token.isNotEmpty) unawaited(sync(quiet:true));
   }
-  @override void dispose(){ timer?.cancel(); pendingSync?.cancel(); lookupTimer?.cancel(); translateSelection=null; query.dispose(); historySearch.dispose(); super.dispose(); }
+  @override void dispose(){ timer?.cancel(); pendingSync?.cancel(); lookupTimer?.cancel(); translateSelection=null;analyzeSelection=null; query.dispose(); historySearch.dispose(); super.dispose(); }
   Future<void> save() async { await widget.prefs.setString('records',jsonEncode(rows)); }
   void notify(String message) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))); }
   String idFor(String kind, String name) => kind+':'+name.trim();
@@ -269,7 +271,7 @@ class _NotebookState extends State<Notebook> {
       Text(record['origin']?.toString()??'本地导入'),
       for(final p in (record['images'] as List? ?? []))if(File(p.toString()).existsSync())Padding(padding:const EdgeInsets.only(bottom:8),child:Image.file(File(p.toString()),height:180,fit:BoxFit.contain)),
       TextField(controller:controller,minLines:5,maxLines:20,decoration:const InputDecoration(labelText:'识别原文（可编辑）',border:OutlineInputBorder())),
-      Wrap(children:[TextButton.icon(onPressed:()=>openTranslation(controller.text),icon:const Icon(Icons.translate),label:const Text('翻译全文')),TextButton.icon(onPressed:()=>Clipboard.setData(ClipboardData(text:controller.text)),icon:const Icon(Icons.copy),label:const Text('复制')),TextButton.icon(onPressed:()=>speakText(controller.text),icon:const Icon(Icons.volume_up),label:const Text('朗读'))]),
+      Wrap(children:[TextButton.icon(onPressed:()=>openTranslation(controller.text),icon:const Icon(Icons.translate),label:const Text('翻译全文')),TextButton.icon(onPressed:()=>openAnalysis(controller.text),icon:const Icon(Icons.segment),label:const Text('句子分析')),TextButton.icon(onPressed:()=>Clipboard.setData(ClipboardData(text:controller.text)),icon:const Icon(Icons.copy),label:const Text('复制')),TextButton.icon(onPressed:()=>speakText(controller.text),icon:const Icon(Icons.volume_up),label:const Text('朗读'))]),
       const Divider(),const Text('匹配词条'),
       if(originalWords.isEmpty)const Text('没有匹配到可学习词汇，原文已保留。'),
       Row(children:[TextButton(onPressed:()=>refresh(()=>choices.addAll(List.generate(originalWords.length,(i)=>i))),child:const Text('全选')),TextButton(onPressed:()=>refresh(()=>choices.clear()),child:const Text('取消全选'))]),
@@ -321,12 +323,14 @@ class _NotebookState extends State<Notebook> {
     try{
       if(ai&&aiReady){try{final result=await api('/analyze',{'text':text});if(!mounted)return;for(final item in result['cards'] as List){add(Map<String,dynamic>.from(item as Map));}}catch(e){notify('AI 提取失败，使用离线词库：'+e.toString());}}
       if(matched.isEmpty){
+        final prose=<String>[];
         for(final line in text.split('\n').take(100)){
           if(!mounted)return;
           final parts=line.split('|').map((s)=>s.trim()).toList();if(parts.first.isEmpty)continue;
           if(parts.length>1){String at(int n)=>n<parts.length?parts[n]:'';add({'word':at(0),'reading':at(1),'meaning':at(2),'example':at(3),'translation':at(4)});continue;}
-          for(final r in await DictionaryStore.instance.extractWords(line,limit:30,full:fullExtract)){if(!mounted)return;if(matched.length>=100)break;add(r);}
+          prose.add(line);
         }
+        for(final r in await DictionaryStore.instance.extractWords(prose.join('\n'),limit:100,full:fullExtract)){if(!mounted)return;if(matched.length>=100)break;add(r);}
       }
     }catch(e){notify('词汇匹配失败，原文已保存：'+e.toString());}
     finally{record['words']=matched;await persistImports();if(mounted)setState(()=>busy=false);}
@@ -346,6 +350,7 @@ class _NotebookState extends State<Notebook> {
     return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[
       ...state.contextMenuButtonItems,
       if(selected.isNotEmpty)ContextMenuButtonItem(label:'翻译',onPressed:(){ContextMenuController.removeAny();openTranslation(selected);}),
+      if(selected.isNotEmpty)ContextMenuButtonItem(label:'句子分析',onPressed:(){ContextMenuController.removeAny();openAnalysis(selected);}),
       if(selected.isNotEmpty)ContextMenuButtonItem(label:'查辞书',onPressed:(){ContextMenuController.removeAny();Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:saveFromDictionary,initial:selected)));})
     ]);
   });
@@ -370,6 +375,15 @@ class _NotebookState extends State<Notebook> {
     leading:tab==2&&batchMode?Checkbox(value:batchIds.contains(r['id']),onChanged:(v)=>setState((){if(v==true){batchIds.add(r['id'].toString());}else{batchIds.remove(r['id']);}})):null,
     title:Text(r['word']?.toString()??''),subtitle:Text([r['reading'],r['meaning']].whereType<String>().join('  '),maxLines:2,overflow:TextOverflow.ellipsis),
     trailing:const Icon(Icons.chevron_right),onTap:()=>openDetail(r),onLongPress:()=>saveFromDictionary(r));
+  void openAnalysis([String initial='']){
+    Navigator.push(context,MaterialPageRoute(builder:(_)=>SentenceAnalysisPage(initial:initial,lookup:(v)async{
+      final found=await DictionaryStore.instance.search(v);if(mounted)await openDetail(found.isEmpty?{'word':v}:found.first);
+    },onSave:(entries)async{
+      final selected=await chooseBooks({'default'});if(selected==null||selected.isEmpty||!mounted)return;
+      for(final r in entries){final id=idFor('card',r['word'].toString()+'|'+(r['reading']??'').toString());final old=rows[id];addCard({...r,'books':{...selected,if(old!=null)...memberships(old)}.toList(),'favorite':true,'collectedAt':DateTime.now().millisecondsSinceEpoch});}
+      notify('已收藏选中词汇');
+    })));
+  }
   void openTranslation([String initial='']) {
     Navigator.push(context,MaterialPageRoute(builder:(_)=>TranslationPage(initial:initial,translate:(text) async {
       if(geminiKey.isEmpty){final found=await DictionaryStore.instance.search(text);final exact=found.where((r)=>r['word']==text||r['reading']==text||r['meaning']==text).toList();if(exact.isNotEmpty)return exact.map((r)=>[r['word'],r['reading'],r['meaning']].whereType<String>().join('  ')).join('\n');throw Exception('本地辞书仅支持词汇释义，完整语句翻译请设置 AI 或使用 DeepSeek 网页版');}
@@ -555,6 +569,8 @@ class _NotebookState extends State<Notebook> {
         if(v=='studyreview')studyReview();
         if(v=='studystats')studyStats();
         if(v=='studytopics')studyTopics();
+        if(v=='analysis')openAnalysis(query.text);
+        if(v=='honorific')Navigator.push(context,MaterialPageRoute(builder:(_)=>const HonorificPage()));
         if(v=='ai')configureAI();
         if(v=='syncsettings')configure();
         if(v=='syncnow')sync();
@@ -562,6 +578,8 @@ class _NotebookState extends State<Notebook> {
         if(v=='dictionary')Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:saveFromDictionary)));
         if(v=='books')Navigator.push(context,MaterialPageRoute(builder:(_)=>BooksPage(onSave:saveFromDictionary)));
       },itemBuilder:(_)=>const [
+        PopupMenuItem(value:'analysis',child:ListTile(leading:Icon(Icons.segment),title:Text('离线句子分析 / 假名'))),
+        PopupMenuItem(value:'honorific',child:ListTile(leading:Icon(Icons.record_voice_over_outlined),title:Text('敬语学习'))),
         PopupMenuItem(value:'studytopics',child:ListTile(leading:Icon(Icons.category_outlined),title:Text('专题词汇 / JLPT'))),
         PopupMenuItem(value:'studystats',child:ListTile(leading:Icon(Icons.bar_chart),title:Text('学习统计'))),
         PopupMenuItem(value:'studyreview',child:ListTile(leading:Icon(Icons.school_outlined),title:Text('FSRS 智能复习'))),
@@ -643,6 +661,7 @@ class _TranslationPageState extends State<TranslationPage>{
     Text(engine=='offline'?'首次需要 Wi-Fi 下载中日语言模型。':'官方接口会将原文发送给服务商，译文直接返回本页面。'),
     if(engine!='offline')TextButton(onPressed:busy?null:translationSettings,child:const Text('配置翻译 API 密钥')),
     FilledButton(onPressed:busy?null:run,child:const Text('翻译')),
+    TextButton(onPressed:()=>analyzeSelection?.call(input.text),child:const Text('离线句子分析')),
     if(busy)const LinearProgressIndicator(),
     if(error.isNotEmpty)Text(error),
     TextField(controller:output,minLines:4,maxLines:20,decoration:const InputDecoration(labelText:'译文',border:OutlineInputBorder())),
@@ -706,6 +725,7 @@ class _WordDetailState extends State<WordDetail>{
     selectable(entry['meaning']?.toString()??'本地暂无释义，请使用网络词典'),
     if(entry['origin']!=null)Text(entry['origin'].toString(),style:Theme.of(context).textTheme.bodySmall),
     for(final field in {'pos':'词性','example':'例句','translation':'例句翻译','synonyms':'近义词','antonyms':'反义词','collocations':'常用搭配'}.entries)if((entry[field.key]??'').toString().isNotEmpty)...[const Divider(),Text(field.value,style:const TextStyle(fontWeight:FontWeight.bold)),selectable(entry[field.key].toString())],
+    if(RegExp(r'[\u3400-\u9fff]').hasMatch(entry['word'].toString()))ExpansionTile(title:const Text('汉字笔顺'),children:[Wrap(children:[for(final char in entry['word'].toString().runes.map(String.fromCharCode).where((c)=>RegExp(r'[\u3400-\u9fff]').hasMatch(c)).toSet())TextButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>KanjiStrokePage(character:char))),child:Text(char,style:const TextStyle(fontSize:28)))])]),
     if(conjugations(entry).isNotEmpty)ExpansionTile(title:const Text('动词及形容词活用（规则生成）'),children:[for(final form in conjugations(entry).entries)ListTile(title:Text(form.key),subtitle:selectable(form.value))]),
     for(final section in enrichment.entries)ExpansionTile(title:Text(section.key),children:[for(final r in section.value)Padding(padding:const EdgeInsets.all(12),child:selectable(r.entries.where((e)=>e.value!=null&&!e.key.endsWith('_id')&&e.key!='id'&&e.key!='locale').map((e)=>e.key+': '+e.value.toString()).join('\n')))]),
     const Divider(),const Text('网络词典',style:TextStyle(fontWeight:FontWeight.bold)),
