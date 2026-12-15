@@ -5,6 +5,7 @@ import 'local_features.dart';
 import 'learning_tools.dart';
 import 'dictionary_display.dart';
 import 'example_section.dart';
+import 'pitch_diagram.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -717,7 +718,11 @@ class _WordDetailState extends State<WordDetail>{
     Row(children:[Expanded(child:selectable(preferredReading(entry['reading'],word:entry['word'].toString()))),IconButton(tooltip:'日语发音',onPressed:()=>speakText(entry['word'].toString()),icon:const Icon(Icons.volume_up))]),
     if(distinctReadings(entry['reading'],word:entry['word'].toString()).length>1)ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('其他读音'),children:[for(final reading in distinctReadings(entry['reading'],word:entry['word'].toString()).skip(1))ListTile(title:Text(reading),trailing:IconButton(onPressed:()=>speakText(reading),icon:const Icon(Icons.volume_up_outlined)))]),
     if(posLabel(entry['pos']).isNotEmpty)Text(posLabel(entry['pos']),style:Theme.of(context).textTheme.bodyMedium),
-    if(pitches.isNotEmpty)Align(alignment:Alignment.centerLeft,child:TextButton(style:TextButton.styleFrom(padding:EdgeInsets.zero),onPressed:()=>showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('日语音调（参考）'),content:Text('当前读音：'+preferredReading(entry['reading'],word:entry['word'].toString())+'\n音调：'+pitches.join(' / ')+'\n0 表示平板型；大于0的数字表示在第几个音拍后降调。多个数字表示存在不同读法。东京式音调参考，实际语境和地区读法可能不同。\n来源：Kanjium · CC BY-SA 4.0'),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('关闭'))])),child:Text('音调 '+pitches.join(' / '),style:Theme.of(context).textTheme.bodySmall))),
+    if(pitches.isNotEmpty)ExpansionTile(tilePadding:EdgeInsets.zero,title:Text('音调 '+pitches.join(' / '),style:Theme.of(context).textTheme.bodyMedium),children:[
+      for(final p in pitches)Padding(padding:const EdgeInsets.only(bottom:16),child:PitchDiagram(reading:preferredReading(entry['reading'],word:entry['word'].toString()),position:p)),
+      const Text('东京式音调参考；不同地区及语境可能有差异。来源：Kanjium · CC BY-SA 4.0',style:TextStyle(fontSize:11))
+    ]),
+
     if(RegExp(r'^N[1-5]$',caseSensitive:false).hasMatch(entry['jlpt']?.toString()??''))Text('JLPT '+entry['jlpt'].toString().toUpperCase()+'（参考）'),
     if(cleanDictionaryText(entry['extra']).isNotEmpty)Text(cleanDictionaryText(entry['extra'])),
     const Divider(),const Text('中文释义',style:TextStyle(fontWeight:FontWeight.bold)),
