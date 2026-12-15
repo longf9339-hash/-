@@ -50,6 +50,7 @@ jobs:
           gradle.write_text(source)
           PY
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test test/dictionary_features_test.dart
       - name: Build APK with network retry
         run: |
           for delay in 30 90 180; do
@@ -130,6 +131,7 @@ jobs:
       - run: python3 tools/prepare_examples.py
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test test/dictionary_features_test.dart
       - run: flutter build ios --release --no-codesign
       - name: Include ML Kit translation resources in unsigned app
         run: |
