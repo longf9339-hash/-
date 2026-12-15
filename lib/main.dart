@@ -27,7 +27,7 @@ class _NotebookState extends State<Notebook> {
   int tab = 0;
   bool syncing = false, busy = false;
   String status = '本地模式';
-  Timer? timer;
+  Timer? timer, pendingSync;
   @override void initState() {
     super.initState();
     server = widget.prefs.getString('server') ?? '';
@@ -46,7 +46,7 @@ class _NotebookState extends State<Notebook> {
     timer = Timer.periodic(const Duration(minutes: 5), (_) => sync(quiet:true));
     if (server.isNotEmpty && token.isNotEmpty) unawaited(sync(quiet:true));
   }
-  @override void dispose(){ timer?.cancel(); query.dispose(); super.dispose(); }
+  @override void dispose(){ timer?.cancel(); pendingSync?.cancel(); query.dispose(); super.dispose(); }
   Future<void> save() async { await widget.prefs.setString('records',jsonEncode(rows)); }
   void notify(String message) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))); }
   String idFor(String kind, String name) => kind+':'+name.trim();
@@ -56,6 +56,7 @@ class _NotebookState extends State<Notebook> {
     final previous = (old?['updated'] as int?) ?? 0;
     setState(() {rows[id] = {...?old,...data,'id':id,'updated':now>previous?now:previous+1};});
     unawaited(save());
+    if(connected){pendingSync?.cancel();pendingSync=Timer(const Duration(seconds:3),()=>sync(quiet:true));}
   }
   Iterable<RowData> get cards => rows.values.where((r)=>r['kind']=='card' && r['deleted']!=true);
   Iterable<RowData> get sources => rows.values.where((r)=>r['kind']=='source' && r['deleted']!=true);
@@ -148,9 +149,10 @@ class _NotebookState extends State<Notebook> {
     final k=key.text.trim(), m=model.text.trim(); key.dispose();model.dispose();
     if(ok!=true || !mounted)return;
     if(k.isNotEmpty && !RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(m)){notify('请输入有效的模型名称或接入点 ID');return;}
+    final oldProvider=aiProvider, oldKey=geminiKey, oldModel=geminiModel;
     setState((){aiProvider=selected;geminiKey=k;geminiModel=m;});
     if(k.isEmpty){notify('已切换为自有后端');return;}
-    try{final result=await gemini('/test',{});if(result['ok']!=true)throw Exception('测试响应异常');notify('AI 文本接口连接成功，图片功能请另行测试');}catch(e){notify(e.toString());}
+    try{final result=await gemini('/test',{});if(result['ok']!=true)throw Exception('测试响应异常');notify('AI 文本接口连接成功，图片功能请另行测试');}catch(e){if(mounted)setState((){aiProvider=oldProvider;geminiKey=oldKey;geminiModel=oldModel;});notify('测试失败，已保留原配置：'+e.toString());}
   }
   Future<dynamic> api(String path, RowData payload) async {
     if(geminiKey.isNotEmpty && (path=='/ocr'||path=='/analyze'||path=='/examples')) return gemini(path,payload);
@@ -184,8 +186,8 @@ class _NotebookState extends State<Notebook> {
     name.dispose();link.dispose();
   }
   void addCard(RowData fields) {final word=(fields['word']??'').toString().trim();if(word.isEmpty)return;final reading=(fields['reading']??'').toString().trim();final id=idFor('card',word+'|'+reading);put(id,{'kind':'card','stage':0,'due':0,'favorite':false,...?rows[id],...fields,'word':word,'deleted':false,'demo':false});}
-  Future<void> importContent() async {
-    final input=TextEditingController(), source=TextEditingController();
+  Future<void> importContent({String originLink = ''}) async {
+    final input=TextEditingController(), source=TextEditingController(text:originLink);
     bool ai=false, vertical=false, readingImages=false;
     final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,setDialog)=>AlertDialog(title:const Text('导入学习内容'),content:SizedBox(width:440,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       TextField(controller:source,decoration:const InputDecoration(labelText:'原文链接或出处（可选）')),
@@ -245,10 +247,10 @@ class _NotebookState extends State<Notebook> {
         if(tab==0||tab==2)Padding(padding:const EdgeInsets.all(12),child:TextField(controller:query,onChanged:(_)=>setState((){}),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:'搜索日语、假名或中文',border:OutlineInputBorder(borderRadius:BorderRadius.circular(16))))),
         Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(16,4,16,90),children:tab==1?[
           const Card(child:ListTile(title:Text('小红书学习源'),subtitle:Text('已支持保存订阅；自动抓取等待平台授权。'))),
-          ...sources.map((r)=>Card(child:ListTile(leading:const Icon(Icons.person_outline),title:Text(r['name']),subtitle:Text(r['link']),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()=>put(r['id'],{'deleted':true})))))
+          ...sources.map((r)=>Card(child:ListTile(leading:const Icon(Icons.person_outline),title:Text(r['name']),subtitle:Text(r['link']),onTap:busy?null:()=>importContent(originLink:r['link'].toString()),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()=>put(r['id'],{'deleted':true})))))
         ] : tab==3 ? [if(due.isEmpty)const Center(child:Text('今天的复习已完成')),...due.take(10).map((r)=>card(r,reviewing:true))]:[if(filtered.isEmpty)const Center(child:Text('暂无学习卡片')),...filtered.map((r)=>card(r))]))
       ])),
-      floatingActionButton:tab==3?null:FloatingActionButton.extended(onPressed:busy?null:tab==1?addSource:importContent,icon:const Icon(Icons.add),label:Text(tab==1?'添加博主':'导入内容')),
+      floatingActionButton:tab==3?null:FloatingActionButton.extended(onPressed:busy?null:tab==1?addSource:()=>importContent(),icon:const Icon(Icons.add),label:Text(tab==1?'添加博主':'导入内容')),
       bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),destinations:const [NavigationDestination(icon:Icon(Icons.explore_outlined),label:'发现'),NavigationDestination(icon:Icon(Icons.people_outline),label:'学习源'),NavigationDestination(icon:Icon(Icons.bookmark_border),label:'单词本'),NavigationDestination(icon:Icon(Icons.school_outlined),label:'复习')])
     );
   }
