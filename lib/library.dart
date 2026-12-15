@@ -28,7 +28,7 @@ class DictionaryStore {
   Future<Database> _openBuiltin() async {
     final dir=await getDatabasesPath();
     await Directory(dir).create(recursive:true);
-    final file=File('$dir/kotoba_zh_v6.sqlite');
+    final file=File('$dir/kotoba_zh_v7.sqlite');
     if(!await file.exists()){
       final asset=await rootBundle.load('assets/dictionary.sqlite');
       final tmp=File(file.path+'.tmp');
@@ -128,6 +128,17 @@ class DictionaryStore {
       }
     }
     return out;
+  }
+  Future<List<Map<String,dynamic>>> rubySegments(Entry entry) async{
+    try{
+      final db=await builtin(),word=entry['word']?.toString()??'',reading=entry['reading']?.toString()??'';
+      final rows=await db.rawQuery('SELECT reading,segments FROM ruby_data WHERE word=? ORDER BY reading=? DESC LIMIT 8',[word,reading]);
+      if(rows.isEmpty)return [];
+      final selected=rows.where((r)=>reading.split(' / ').contains(r['reading'])).firstOrNull;
+      if(selected==null&&rows.length>1)return [];
+      final data=jsonDecode((selected??rows.first)['segments'].toString()) as List;
+      return data.whereType<Map>().map((r)=>Map<String,dynamic>.from(r)).toList();
+    }catch(_){return [];}
   }
   Future<List<String>> kanjiStrokes(String char) async{
     final db=await builtin();
