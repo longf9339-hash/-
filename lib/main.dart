@@ -20,7 +20,8 @@ class _NotebookState extends State<Notebook> {
   final query = TextEditingController();
   Map<String, RowData> rows = {};
   String server = '', token = '';
-  String geminiKey = '', geminiModel = 'gemini-3.8-flash';
+  String geminiKey = '', geminiModel = '', aiProvider = 'doubao';
+  static const providers = {'doubao':'豆包 / 火山方舟','deepseek':'DeepSeek','gemini':'Gemini'};
   bool get aiReady => geminiKey.isNotEmpty || connected;
   int tab = 0;
   bool syncing = false, busy = false;
@@ -85,13 +86,41 @@ class _NotebookState extends State<Notebook> {
       prompt = 'Return only JSON {"ok":true}.';
     }
     parts.add({'text':prompt});
-    final url = Uri.https('generativelanguage.googleapis.com','/v1beta/models/$geminiModel:generateContent');
-    final res = await http.post(url,headers:{'x-goog-api-key':geminiKey,'Content-Type':'application/json'},body:jsonEncode({'contents':[{'parts':parts}],'generationConfig':{'responseMimeType':'application/json','temperature':0.2}})).timeout(const Duration(seconds:120));
-    if(res.statusCode!=200) throw Exception('Gemini HTTP '+res.statusCode.toString()+'：检查 API 密钥、模型权限或额度');
-    final decoded = jsonDecode(res.body) as Map;
-    final candidates = decoded['candidates'] as List? ?? [];
-    if(candidates.isEmpty) throw Exception('Gemini 未返回有效内容');
-    final output = (candidates.first['content']?['parts'] as List? ?? []).where((p)=>p is Map && p['thought']!=true).map((p)=>p['text']?.toString()??'').join();
+    final provider = aiProvider, model = geminiModel, key = geminiKey;
+    String output;
+    if (provider == 'gemini') {
+      final url = Uri.https('generativelanguage.googleapis.com','/v1beta/models/$model:generateContent');
+      final res = await http.post(url,headers:{'x-goog-api-key':key,'Content-Type':'application/json'},body:jsonEncode({'contents':[{'parts':parts}],'generationConfig':{'responseMimeType':'application/json','temperature':0.2}})).timeout(const Duration(seconds:120));
+      if(res.statusCode!=200) throw Exception('Gemini HTTP '+res.statusCode.toString()+'：检查密钥、模型或额度');
+      final decoded = jsonDecode(res.body) as Map;
+      final candidates = decoded['candidates'] as List? ?? [];
+      if(candidates.isEmpty) throw Exception('AI 未返回有效内容');
+      output = (candidates.first['content']?['parts'] as List? ?? []).where((p)=>p is Map && p['thought']!=true).map((p)=>p['text']?.toString()??'').join();
+    } else {
+      final url = provider == 'deepseek'
+          ? Uri.https('api.deepseek.com','/chat/completions')
+          : Uri.https('ark.cn-beijing.volces.com','/api/v3/chat/completions');
+      final content = <Map<String,dynamic>>[{'type':'text','text':prompt}];
+      for(final part in parts) {
+        if(part.containsKey('inline_data')){
+          final data = part['inline_data'] as Map;
+          final mime = data['mime_type'].toString();
+          if(mime=='image/heic') throw Exception('国内模型请使用 JPG、PNG 或 WebP 图片');
+          content.add({'type':'image_url','image_url':{'url':'data:'+mime+';base64,'+data['data'].toString()}});
+        }
+      }
+      final res = await http.post(url,headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json'},body:jsonEncode({'model':model,'messages':[{'role':'user','content':path=='/ocr'?content:prompt}],'stream':false})).timeout(const Duration(seconds:120));
+      if(res.statusCode!=200) throw Exception((providers[provider]??'AI')+' HTTP '+res.statusCode.toString()+'：检查密钥、模型、开通状态或额度');
+      final decoded = jsonDecode(res.body) as Map;
+      final choices = decoded['choices'] as List? ?? [];
+      if(choices.isEmpty) throw Exception('AI 未返回有效内容');
+      output = choices.first['message']?['content']?.toString()??'';
+    }
+    output=output.trim();
+    if(output.startsWith('\x60\x60\x60') && output.endsWith('\x60\x60\x60')){
+      final newline=output.indexOf('\n');
+      if(newline>=0)output=output.substring(newline+1,output.length-3).trim();
+    }
     final result = jsonDecode(output);
     if(result is! Map) throw Exception('AI 返回格式错误');
     if(path=='/ocr' && result['text'] is! String) throw Exception('未识别到文本');
@@ -105,18 +134,22 @@ class _NotebookState extends State<Notebook> {
     return result;
   }
   Future<void> configureAI() async {
+    var selected=aiProvider;
     final key=TextEditingController(text:geminiKey), model=TextEditingController(text:geminiModel);
-    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('AI 接口设置'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-      const Text('可使用自己的 Gemini API 密钥直接识别图片、提取词汇和造句。免费额度取决于账号和模型。图片及文本将发送至 Google；请勿上传敏感资料。密钥仅在本次运行中保留，不写入仓库。留空则使用自己的后端。'),
-      TextField(controller:key,obscureText:true,decoration:const InputDecoration(labelText:'Gemini API Key')),
-      TextField(controller:model,decoration:const InputDecoration(labelText:'模型名称',hintText:'gemini-3.8-flash'))
-    ])),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('保存并测试'))]));
+    final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,refresh)=>AlertDialog(title:const Text('AI 接口设置'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      DropdownButton<String>(value:selected,isExpanded:true,items:providers.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:(v){if(v==null||v==selected)return;refresh((){selected=v;key.clear();model.text=v=='deepseek'?'deepseek-flash':'';});}),
+      Text(selected=='doubao'?'请在火山方舟开通支持图片的模型，填写模型 ID 或推理接入点 ID。建议开启安心体验模式，避免超额扣费。':selected=='deepseek'?'推荐 deepseek-flash，支持文字及图片，官方 API 按量计费。':'填写账号支持的 Gemini 多模态模型名称，免费额度以平台为准。'),
+      const SizedBox(height:8),
+      const Text('图片和文本会发送到所选服务商，请勿上传敏感资料。密钥只保留在本次运行中。留空则使用自有后端。不会自动切换服务商。'),
+      TextField(controller:key,obscureText:true,decoration:const InputDecoration(labelText:'API Key')),
+      TextField(controller:model,decoration:InputDecoration(labelText:'模型或接入点 ID',hintText:selected=='deepseek'?'deepseek-flash':selected=='doubao'?'填写方舟控制台提供的 ID':'填写 Gemini 模型名称'))
+    ])),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('保存并测试'))])));
     final k=key.text.trim(), m=model.text.trim(); key.dispose();model.dispose();
     if(ok!=true || !mounted)return;
-    if(k.isNotEmpty && !RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(m)){notify('请输入有效的 Gemini 模型名称');return;}
-    setState((){geminiKey=k;geminiModel=m;});
+    if(k.isNotEmpty && !RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(m)){notify('请输入有效的模型名称或接入点 ID');return;}
+    setState((){aiProvider=selected;geminiKey=k;geminiModel=m;});
     if(k.isEmpty){notify('已切换为自有后端');return;}
-    try{final result=await gemini('/test',{});if(result['ok']!=true)throw Exception('测试响应异常');notify('Gemini 接口连接成功');}catch(e){notify(e.toString());}
+    try{final result=await gemini('/test',{});if(result['ok']!=true)throw Exception('测试响应异常');notify('AI 文本接口连接成功，图片功能请另行测试');}catch(e){notify(e.toString());}
   }
   Future<dynamic> api(String path, RowData payload) async {
     if(geminiKey.isNotEmpty && (path=='/ocr'||path=='/analyze'||path=='/examples')) return gemini(path,payload);
@@ -158,14 +191,14 @@ class _NotebookState extends State<Notebook> {
       TextField(controller:input,minLines:3,maxLines:7,decoration:const InputDecoration(labelText:'日语内容',hintText:'单词 | 假名 | 中文 | 日语例句 | 例句翻译')),
       CheckboxListTile(value:vertical,onChanged:readingImages?null:(v)=>setDialog(()=>vertical=v??false),title:const Text('竖排日文识别')),
       TextButton.icon(onPressed:readingImages?null:()async{setDialog(()=>readingImages=true);try{final picked=await ImagePicker().pickMultiImage(maxWidth:1800);if(picked.isEmpty)return;final recognized=<String>[];for(final photo in picked.take(10)){final bytes=await photo.readAsBytes();if(bytes.length>8*1024*1024)throw Exception('图片过大');final result=await api('/ocr',{'image':base64Encode(bytes),'vertical':vertical});recognized.add(result['text'].toString());}if(c.mounted){input.text=[input.text,...recognized].where((v)=>v.trim().isNotEmpty).join('\n');setDialog(()=>ai=true);}}catch(e){notify(e.toString());}finally{if(c.mounted)setDialog(()=>readingImages=false);}},icon:const Icon(Icons.image_outlined),label:Text(readingImages?'正在识别…':'选择多张图片识别（最多10张）')),
-      CheckboxListTile(value:ai,onChanged:(v)=>setDialog(()=>ai=v??false),title:const Text('AI 提取和原创例句（Gemini 或自有后端）'),controlAffinity:ListTileControlAffinity.leading)
+      CheckboxListTile(value:ai,onChanged:(v)=>setDialog(()=>ai=v??false),title:const Text('AI 提取和原创例句（所选 AI 或自有后端）'),controlAffinity:ListTileControlAffinity.leading)
     ]))),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),FilledButton(onPressed:readingImages?null:()=>Navigator.pop(c,true),child:const Text('生成卡片'))])));
     final text=input.text.trim(), origin=source.text.trim();input.dispose();source.dispose();if(ok!=true||text.isEmpty||!mounted)return;
     setState(()=>busy=true);
     try {if(ai){final result=await api('/analyze',{'text':text});if(!mounted)return;for(final item in result['cards'] as List){addCard({...Map<String,dynamic>.from(item as Map),'origin':origin});}}else{for(final line in text.split('\n')){final parts=line.split('|').map((s)=>s.trim()).toList();if(parts.first.isEmpty)continue;String at(int n)=>n<parts.length?parts[n]:'';addCard({'word':at(0),'reading':at(1),'meaning':at(2),'example':at(3),'translation':at(4),'origin':origin});}}notify('已导入，请核对识别与释义');}catch(e){notify(e.toString());}finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> makeExamples(RowData r) async {
-    if(!aiReady){notify('请先设置 Gemini API 或自有后端');return;}
+    if(!aiReady){notify('请先设置 AI 接口或自有后端');return;}
     final scenario=await showDialog<String>(context:context,builder:(c)=>SimpleDialog(title:const Text('选择造句场景'),children:['日常会话','职场','医院','朋友聊天'].map((v)=>SimpleDialogOption(onPressed:()=>Navigator.pop(c,v),child:Text(v))).toList()));
     if(scenario==null||!mounted)return;
     setState(()=>busy=true);

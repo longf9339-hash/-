@@ -1,4 +1,4 @@
-# KotobaNote / ことばノート · 0.2.1
+# KotobaNote / ことばノート · 0.2.2
 安卓和 iOS 共用 Flutter 源码，蓝色 Material 3。个人使用原型，非正式生产服务。
 
 ## 功能
@@ -44,3 +44,6 @@ Actions → Build mobile prototype → Run workflow；下载 Artifacts。请勿�
 
 ## 直接 Gemini 接口（个人测试）
 右上角 AI 图标 → 输入自己的 Gemini API Key 和账号支持的模型名称 → 保存并测试。可在 https://aistudio.google.com/apikey 创建密钥。密钥仅保留在当前进程内，重启后需重新输入，不提交到 GitHub。图片和文本会发送至 Google，请勿上传敏感资料。免费额度及模型权限由 Google 决定，不能保证永久免费。正式分发应通过自己的安全后端代理。此模式无需自建后端即可使用 AI 识图、释义与造句；跨设备同步仍需部署原有后端，小红书自动获取仍未接通。安卓构建使用 JDK 21 修正第三方插件 Lint 对 Java 21 List.removeLast 的依赖，保留 Lint 检查。尚需实际构建及真实 API 密钥测试。
+
+## 国内 AI 接口（0.2.2）
+右上角 AI 设置可选豆包（火山方舟）、DeepSeek、Gemini。填写自己的 API Key 及模型/接入点 ID 后测试。豆包使用 https://ark.cn-beijing.volces.com/api/v3/chat/completions ，请在 https://console.volcengine.com/ark/region:cn-beijing/overview 开通具有图片理解能力的模型，建议开启安心体验模式。DeepSeek 使用 https://api.deepseek.com/chat/completions ，推荐 deepseek-flash（支持图像），官方按量计费，密钥在 https://platform.deepseek.com/ 。三者均可用于文字提取、释义、例句；图片需所选模型支持，国内接口目前使用 JPG/PNG/WebP。密钥不持久化、不上传仓库、不跨端同步；免费额度和可用性取决于服务商，不自动跨服务商回退，防止意外费用或数据传输。连接测试仅验证文字，实际 OCR 与 API 调用尚待用户凭据实测。小红书自动同步仍待授权，双端同步仍需自有后端。
