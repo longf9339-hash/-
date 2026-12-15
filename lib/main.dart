@@ -591,16 +591,16 @@ class _NotebookState extends State<Notebook> {
       ListTile(title:const Text('恢复 JSON 备份'),onTap:(){Navigator.pop(c);backup(restore:true);})
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('关闭'))])));
   }
-  void openLegacyN1()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryWebPage(
-    name:'旧一级词汇表 · N1 补充',
-    uri:Uri.parse('https://www7a.biglobe.ne.jp/nifongo/data/noryoku_1.html'),
+  void openLegacyVocabulary(int level)=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryWebPage(
+    name:'旧$level级词汇表 · JLPT 补充',
+    uri:legacyVocabularyUri(level),
     onSelection:(term)async{
       final text=term.trim();if(text.isEmpty)return;
       if(text.runes.length>40){openAnalysis(text);return;}
       final found=await DictionaryStore.instance.search(text);
       if(mounted)await openDetail(found.isEmpty?{'word':text}:found.first);
     },
-    sourceNote:'2002 年旧版一级词汇表（非现行 N1 官方清单）。育達商業技術學院日文文書處理课程受讲学生制作，内山和也编辑。原站繁体中文及音调资料，联网查看。'
+    sourceNote:legacyVocabularyNote
   )));
   Future<void> studyTopics() async{
     final choice=await showDialog<String>(context:context,builder:(c)=>SimpleDialog(title:const Text('专题词汇'),children:[
@@ -622,16 +622,16 @@ class _NotebookState extends State<Notebook> {
       }
       if(!mounted)return;
       await Navigator.push(context,MaterialPageRoute(builder:(c)=>Scaffold(appBar:AppBar(title:Text(choice=='medical'?'医疗护理日语':'JLPT '+choice+' 参考词汇')),body:ListView(children:[
-      if(choice=='N1')...[
-        Padding(padding:const EdgeInsets.all(12),child:Card(child:ListTile(
+      if(choice!='medical')...[
+        for(final level in legacyLevels(choice))Padding(padding:const EdgeInsets.fromLTRB(12,6,12,6),child:Card(child:ListTile(
           leading:Icon(Icons.menu_book_outlined,color:Theme.of(c).colorScheme.primary),
-          title:const Text('旧一级词汇表 · N1 补充'),
-          subtitle:const Text('完整原网页 · 假名、汉字、音调、繁体中文释义 · 联网'),
-          trailing:const Icon(Icons.chevron_right),onTap:openLegacyN1))),
-        const Padding(padding:EdgeInsets.symmetric(horizontal:16,vertical:8),child:Text('本地 N1 参考词汇')),
+          title:Text('旧$level级词汇表 · $choice 补充'),
+          subtitle:Text(choice=='N3'?'过渡参考 · 非现行 N3 词汇清单 · 联网':'完整原网页 · 假名、汉字、音调、繁体中文释义 · 联网'),
+          trailing:const Icon(Icons.chevron_right),onTap:()=>openLegacyVocabulary(level)))),
+        Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:8),child:Text('本地 $choice 参考词汇')),
       ],
       if(result.isEmpty)const ListTile(title:Text('此分类暂无可识别数据')),
-      for(final r in result)ListTile(title:wordTitle(c,r['word'].toString()),subtitle:wordSubtitle(c,r),onTap:()=>openDetail(r),trailing:IconButton(icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>saveFromDictionary(r)))
+      for(final r in result)ListTile(title:wordTitle(c,r['word'].toString()),subtitle:wordSubtitle(c,r),onTap:()=>openDetail(choice=='medical'?r:{...r,'legacyStudyLevel':choice}),trailing:IconButton(icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>saveFromDictionary(r)))
     ]))));
     }catch(e){notify('专题加载失败：'+e.toString());}
   }
@@ -872,6 +872,26 @@ class _WordDetailState extends State<WordDetail>{
     if(cleanDictionaryText(entry['extra']).isNotEmpty)Text(cleanDictionaryText(entry['extra'])),
     const SizedBox(height:16),Text('中文释义',style:Theme.of(context).textTheme.titleMedium?.copyWith(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.bold)),
     const SizedBox(height:8),Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerLow,borderRadius:BorderRadius.circular(16)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[for(final (index,meaning) in dictionaryMeaning(entry['meaning']).split('\n').where((v)=>v.trim().isNotEmpty).indexed)Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Text((index+1).toString().padLeft(2,'0'),style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w700)),const SizedBox(width:12),Expanded(child:selectable(meaning,style:Theme.of(context).textTheme.bodyLarge?.copyWith(height:1.6)))]))])),
+    if(legacyLevels((entry['legacyStudyLevel']??entry['jlpt']??'').toString()).isNotEmpty)ExpansionTile(
+      tilePadding:EdgeInsets.zero,
+      title:const Text('旧版能力试验词汇 · 在线补充'),
+      subtitle:const Text('在原资料中定位当前词汇，查看音调及繁体中文释义'),
+      children:[
+        for(final level in legacyLevels((entry['legacyStudyLevel']??entry['jlpt']??'').toString()))ListTile(
+          leading:const Icon(Icons.menu_book_outlined),
+          title:Text('旧$level级 · 查找本词'),
+          trailing:const Icon(Icons.chevron_right),
+          onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryWebPage(
+            name:'旧$level级 · '+entry['word'].toString(),
+            uri:legacyVocabularyUri(level),
+            sourceNote:legacyVocabularyNote,
+            initialWord:entry['word'].toString(),
+            initialReading:preferredReading(entry['reading'],word:entry['word'].toString()),
+            onSelection:(v)async{widget.onLookup(v);}
+          ))))
+        )
+      ]
+    ),
     if(studyNuances.containsKey(entry['word'].toString()))NuanceCard(word:entry['word'].toString(),lookup:widget.onLookup),
     if(entry['origin']!=null)ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('辞书来源'),children:[Text(entry['origin'].toString(),style:Theme.of(context).textTheme.bodySmall)]),
     ExampleSection(key:ValueKey([entry['source_id'],entry['word'],entry['reading']].join('|')),entry:entry,onSave:widget.onSave),
@@ -901,12 +921,21 @@ class _WordDetailState extends State<WordDetail>{
   ]));
 }
 
+List<int> legacyLevels(String raw){
+  final value=raw.trim().toUpperCase();
+  final key=value.startsWith('N')?value:'N'+value;
+  return const <String,List<int>>{'N1':[1],'N2':[2],'N3':[2,3],'N4':[3],'N5':[4]}[key]??const <int>[];
+}
+Uri legacyVocabularyUri(int level)=>Uri.https('www7a.biglobe.ne.jp','/nifongo/data/noryoku_$level.html');
+const legacyVocabularyNote='2002 年旧版出题基准参考词汇（非现行 JLPT 官方词汇清单）。育達商業技術學院应用日语系课程学生制作，内山和也编辑。旧1/2/3/4级分别大致对应现行 N1/N2/N4/N5；N3 为旧2与3级之间的新设等级。联网查看原站，不改变本地词条。';
+
 class DictionaryWebPage extends StatefulWidget{
   final String name;
   final Uri uri;
   final Future<void> Function(String)? onSelection;
   final String? sourceNote;
-  const DictionaryWebPage({super.key,required this.name,required this.uri,this.onSelection,this.sourceNote});
+  final String? initialWord,initialReading;
+  const DictionaryWebPage({super.key,required this.name,required this.uri,this.onSelection,this.sourceNote,this.initialWord,this.initialReading});
   @override State<DictionaryWebPage> createState()=>_DictionaryWebPageState();
 }
 class _DictionaryWebPageState extends State<DictionaryWebPage>{
@@ -919,10 +948,33 @@ class _DictionaryWebPageState extends State<DictionaryWebPage>{
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(NavigationDelegate(
         onProgress:(v){if(mounted)setState(()=>progress=v);},
+        onPageFinished:(url){if(widget.initialWord!=null&&Uri.tryParse(url)?.host==widget.uri.host&&Uri.tryParse(url)?.path==widget.uri.path){highlightLegacyWord();}},
         onNavigationRequest:(r)=>Uri.tryParse(r.url)?.scheme=='https'?NavigationDecision.navigate:NavigationDecision.prevent,
         onWebResourceError:(e){if(mounted&&e.isForMainFrame==true)setState(()=>error=e.description);}
       ))
       ..loadRequest(widget.uri);
+  }
+  String matchNote='';
+  Future<void> highlightLegacyWord() async{
+    if(widget.initialWord==null)return;
+    final word=jsonEncode(widget.initialWord);
+    final reading=jsonEncode(widget.initialReading??'');
+    try{
+      final count=await browser.runJavaScriptReturningResult("""
+        (()=> {
+          const word=$word, reading=$reading;
+          const norm=s=>s.normalize('NFKC').trim().replace(/\\s+/g,'');
+          const variants=s=>norm(s).split(/[、,／/]/);
+          const rows=Array.from(document.querySelectorAll('tr')).filter(r=>r.cells.length>=7);
+          const exact=rows.filter(r=>variants(r.cells[3].textContent||'').includes(norm(word))||norm(r.cells[0].textContent||'')===norm(word));
+          const matches=exact.length?exact:(reading?rows.filter(r=>variants(r.cells[0].textContent||'').includes(norm(reading))):[]);
+          matches.forEach(r=>{r.style.backgroundColor='#fff0a8';r.style.outline='2px solid #b58a00';r.style.color='#222';});
+          if(matches.length)matches[0].scrollIntoView({block:'center'});
+          return matches.length;
+        })()
+      """);
+      if(mounted)setState(()=>matchNote=count.toString()=='0'?'未找到完全匹配的词条，可浏览原表或查找其他读音。':'已定位候选词条，请核对汉字和读音。');
+    }catch(_){if(mounted)setState(()=>matchNote='网页自动定位不可用，请直接浏览原表。');}
   }
   Future<void> lookupSelection() async{
     final lookup=widget.onSelection;if(lookup==null)return;
@@ -947,6 +999,6 @@ class _DictionaryWebPageState extends State<DictionaryWebPage>{
       IconButton(tooltip:'重新加载',onPressed:(){setState(()=>error='');browser.reload();},icon:const Icon(Icons.refresh)),
       IconButton(tooltip:'浏览器打开',onPressed:()=>launchUrl(widget.uri,mode:LaunchMode.externalApplication),icon:const Icon(Icons.open_in_new))
     ]),
-    body:Column(children:[if(widget.sourceNote!=null)ExpansionTile(title:const Text('资料来源与使用说明'),children:[Padding(padding:const EdgeInsets.all(12),child:Text(widget.sourceNote!+' 长按选词后点击右上角查词；也可复制后粘贴查询。'))]),if(progress<100)LinearProgressIndicator(value:progress/100),if(error.isNotEmpty)Padding(padding:const EdgeInsets.all(12),child:Text('网页加载失败：'+error)),Expanded(child:WebViewWidget(controller:browser))])
+    body:Column(children:[if(matchNote.isNotEmpty)Padding(padding:const EdgeInsets.all(8),child:Text(matchNote)),if(widget.sourceNote!=null)ExpansionTile(title:const Text('资料来源与使用说明'),children:[Padding(padding:const EdgeInsets.all(12),child:Text(widget.sourceNote!+' 长按选词后点击右上角查词；也可复制后粘贴查询。'))]),if(progress<100)LinearProgressIndicator(value:progress/100),if(error.isNotEmpty)Padding(padding:const EdgeInsets.all(12),child:Text('网页加载失败：'+error)),Expanded(child:WebViewWidget(controller:browser))])
   );
 }
