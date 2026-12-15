@@ -16,6 +16,8 @@ dependencies:
   epubx: ^4.0.0
   html: ^0.15.6
   url_launcher: ^6.3.2
+  webview_flutter: 4.14.1
+  platform_text_recognition: 0.2.0
 flutter:
   uses-material-design: true
   assets:
