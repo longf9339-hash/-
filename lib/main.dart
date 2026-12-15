@@ -484,7 +484,6 @@ class _NotebookState extends State<Notebook> {
     setState((){batchIds.clear();batchMode=false;});
   }
   Widget learningTile(IconData icon,String label,VoidCallback onTap){
-    final scheme=Theme.of(context).colorScheme;
     final index=['图片识别','文本导入','本地阅读','语法学习','敬语学习','JLPT 专题','句子分析','词库导入 / 管理'].indexOf(label);
     final seed=[const Color(0xff365ea8),const Color(0xff8260a7),const Color(0xff267a73),const Color(0xffa26b32)][index<0?0:index%4];
     final palette=ColorScheme.fromSeed(seedColor:seed,brightness:Theme.of(context).brightness);
@@ -624,7 +623,7 @@ class _NotebookState extends State<Notebook> {
     final filtered=cards.where((r)=> (tab!=2||(memberships(r).isNotEmpty&&(bookFilter=='all'||memberships(r).contains(bookFilter))&&(!bookReview||!missedOnly||r['missed']==true))) && [r['word'],r['reading'],r['meaning']].any((s)=>s.toString().toLowerCase().contains(q))).toList();
     if(tab==2){if(bookReview){filtered.shuffle();}else if(bookSort=='kana'){filtered.sort((a,b)=>(a['reading']??a['word']).toString().compareTo((b['reading']??b['word']).toString()));}else{filtered.sort((a,b)=>((b['collectedAt']??b['updated']??0) as int).compareTo((a['collectedAt']??a['updated']??0) as int));}}
     return PopScope(canPop:!Platform.isAndroid,onPopInvokedWithResult:(didPop,result){if(!didPop)requestExit();},child:Scaffold(
-      appBar:AppBar(title:Text(['KotobaNote','我的学习源','单词本','查询历史','AI 对话'][tab]),actions:[if(tab!=4)PopupMenuButton<String>(tooltip:'辞书与阅读',onSelected:(v){
+      appBar:AppBar(title:Text(['KotobaNote','我的学习源','单词本','查询历史','AI 对话'][tab]),actions:[IconButton(tooltip:'AI 接口设置',onPressed:configureAI,icon:const Icon(Icons.tune)),if(tab!=4)PopupMenuButton<String>(tooltip:'辞书与阅读',onSelected:(v){
         if(v=='translate')openTranslation();
         if(v=='network')networkSettings();
         if(v=='exitmode')exitSettings();
@@ -642,7 +641,7 @@ class _NotebookState extends State<Notebook> {
       body:tab==4?SafeArea(child:ChatPanel(prefs:widget.prefs,lookup:(v)async{final found=await DictionaryStore.instance.search(v);if(mounted)openDetail(found.isEmpty?{'word':v}:found.first);},onSave:saveFromDictionary,openWeb:(name,_)=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryWebPage(name:name,uri:Uri.parse(name=='ChatGPT'?'https://chatgpt.com/':'https://chat.deepseek.com/')))))):GestureDetector(behavior:HitTestBehavior.translucent,onTap:()=>FocusManager.instance.primaryFocus?.unfocus(),child:SafeArea(child:Column(children:[
         if(syncing||busy)const LinearProgressIndicator(),
         if(status.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:4),child:Align(alignment:Alignment.centerLeft,child:Text(status,style:Theme.of(context).textTheme.bodySmall))),
-        if(tab==0||tab==2)Padding(padding:const EdgeInsets.all(12),child:TextField(controller:query,textInputAction:TextInputAction.search,onTapOutside:(_)=>FocusManager.instance.primaryFocus?.unfocus(),onSubmitted:(_){if(tab==0){lookupHome(dismiss:true);}else{FocusManager.instance.primaryFocus?.unfocus();}},onChanged:(_){if(tab==0){scheduleLookup();}else{setState((){});}},decoration:InputDecoration(prefixIcon:IconButton(icon:const Icon(Icons.search),onPressed:(){if(tab==0){lookupHome(dismiss:true);}else{FocusManager.instance.primaryFocus?.unfocus();}}),hintText:'搜索日语、假名或中文',border:OutlineInputBorder(borderRadius:BorderRadius.circular(18),borderSide:BorderSide.none)))),
+        if(tab==0||tab==2)Padding(padding:const EdgeInsets.all(12),child:TextField(controller:query,textInputAction:TextInputAction.search,onTapOutside:(_)=>FocusManager.instance.primaryFocus?.unfocus(),onSubmitted:(_){if(tab==0){lookupHome(dismiss:true);}else{FocusManager.instance.primaryFocus?.unfocus();}},onChanged:(_){if(tab==0){scheduleLookup();}else{setState((){});}},decoration:InputDecoration(prefixIcon:IconButton(icon:const Icon(Icons.search),onPressed:(){if(tab==0){lookupHome(dismiss:true);}else{FocusManager.instance.primaryFocus?.unfocus();}}),hintText:'搜索日语、假名或中文',suffixIcon:IconButton(tooltip:'清空搜索',onPressed:(){query.clear();if(tab==0){lookupHome();}else{setState((){});}},icon:const Icon(Icons.close)),border:OutlineInputBorder(borderRadius:BorderRadius.circular(18),borderSide:BorderSide.none)))),
         if(tab==2)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:bookControls()),
         Expanded(child:ListView(keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,padding:const EdgeInsets.fromLTRB(16,4,16,90),children:tab==0?[
           if(looking)const LinearProgressIndicator(),
@@ -799,7 +798,7 @@ class _WordDetailState extends State<WordDetail>{
     if(RegExp(r'^N[1-5]$',caseSensitive:false).hasMatch(entry['jlpt']?.toString()??''))Text('JLPT '+entry['jlpt'].toString().toUpperCase()+'（参考）'),
     if(cleanDictionaryText(entry['extra']).isNotEmpty)Text(cleanDictionaryText(entry['extra'])),
     const SizedBox(height:16),Text('中文释义',style:Theme.of(context).textTheme.titleMedium?.copyWith(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.bold)),
-    const SizedBox(height:8),Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerLow,borderRadius:BorderRadius.circular(16)),child:selectable(dictionaryMeaning(entry['meaning']),style:Theme.of(context).textTheme.bodyLarge?.copyWith(height:1.6))),
+    const SizedBox(height:8),Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerLow,borderRadius:BorderRadius.circular(16)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[for(final (index,meaning) in dictionaryMeaning(entry['meaning']).split('\n').where((v)=>v.trim().isNotEmpty).indexed)Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Text((index+1).toString().padLeft(2,'0'),style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w700)),const SizedBox(width:12),Expanded(child:selectable(meaning,style:Theme.of(context).textTheme.bodyLarge?.copyWith(height:1.6)))]))])),
     if(entry['origin']!=null)ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('辞书来源'),children:[Text(entry['origin'].toString(),style:Theme.of(context).textTheme.bodySmall)]),
     ExampleSection(key:ValueKey([entry['source_id'],entry['word'],entry['reading']].join('|')),entry:entry,onSave:widget.onSave),
     for(final field in {'example':'例句','translation':'例句翻译','synonyms':'近义词','antonyms':'反义词','collocations':'常用搭配'}.entries)if(cleanDictionaryText(entry[field.key]).isNotEmpty)...[const Divider(),Text(field.value,style:const TextStyle(fontWeight:FontWeight.bold)),selectable(cleanDictionaryText(entry[field.key]))],
