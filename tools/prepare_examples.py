@@ -88,6 +88,25 @@ def main():
                 if counts[rid]>=30:continue
                 insert(rid,sid,japanese,'',surface,'',0)
                 counts[rid]+=1
+        # OpenJLPT supplements editor-linked examples with reviewed dictionary-form links.
+        # The same source_id and spelling/reading must agree before linking.
+        openjlpt='https://raw.githubusercontent.com/evanclan/OpenJLPT/0d1d3410bec90bd4098a7c72de820543cb4f707c/'
+        added=0
+        for level in ('n5','n4','n3','n2','n1'):
+            for r in json.loads(fetch(openjlpt+'data/json/vocab/'+level+'.json')):
+                entry=entry_rows.get(str(r.get('jmdict_id','')))
+                if not entry:continue
+                rid,word,reading=entry
+                if rid not in by_form.get(r.get('word',''),set()) or hira(r.get('reading','')) not in readings.get(rid,set()):continue
+                if r.get('level') in {'N1','N2','N3','N4','N5'}:
+                    db.execute("UPDATE entries SET jlpt=? WHERE rowid=? AND (jlpt IS NULL OR jlpt='')",(r['level'],rid))
+                for ex in r.get('examples',[]):
+                    sid=str(ex.get('tatoeba_id',''))
+                    ja=ex.get('ja','')
+                    if sid.isdigit() and ja:
+                        insert(rid,sid,ja,ex.get('en') or '',r.get('word',''),'',1)
+                        added+=1
+        print('OpenJLPT matched example candidates:',added)
         db.execute('CREATE INDEX example_sentence_lookup ON example_links(entry_id,curated)')
         total=db.execute('SELECT count(*) FROM example_sentences').fetchone()[0]
         bilingual=db.execute("SELECT count(*) FROM example_sentences WHERE chinese<>''").fetchone()[0]
@@ -96,4 +115,6 @@ def main():
     target=ROOT/'assets'/'learning'
     (target/'EXAMPLE_SOURCES.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     (target/'ATTRIBUTION.md').write_bytes(fetch(JLD+'ATTRIBUTION.md'))
+    (target/'OPENJLPT_NOTICE.md').write_bytes(fetch(openjlpt+'NOTICE.md'))
+    (target/'OPENJLPT_LICENSE.txt').write_bytes(fetch(openjlpt+'LICENSE'))
 if __name__=='__main__':main()
