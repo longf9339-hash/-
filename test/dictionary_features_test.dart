@@ -8,6 +8,17 @@ import 'package:kotoba_note/yomitan_import.dart';
 import 'package:kotoba_note/study_extras.dart';
 
 void main(){
+  test('study duplicate display merges kana variants and distinct senses',(){
+    final result=mergeStudyDuplicates([
+      {'word':'食べる','reading':'たべる','meaning':'吃','origin':'A'},
+      {'word':'食べる','reading':'タベル','meaning':'吃\n进食','origin':'B'},
+      {'word':'開く','reading':'あく','meaning':'打开'},
+      {'word':'開く','reading':'ひらく','meaning':'举行'},
+    ]);
+    expect(result.length,3);
+    expect(result.first['meaning'],'吃\n进食');
+    expect(result.first['origin'],'A / B');
+  });
   test('subtitle cleanup and TSV exchange',(){
     expect(subtitleText('WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n<v A>こんにちは</v>\nこんにちは\n'), 'こんにちは');
     final rows=parseStudyTsv('#separator:tab\n食べる\tたべる\t吃\n食べる\tたべる\t吃\n');

@@ -74,7 +74,7 @@ class _NotebookState extends State<Notebook> {
       if(result.isEmpty&&term.length<=40&&RegExp(r'[\u3040-\u30ff]').hasMatch(term)){
         try{final tokens=await Morphology.analyze(term);final bases=tokens.where(Morphology.meaningful).map(Morphology.base).where((v)=>v!=term).toSet();if(bases.length==1){final base=bases.first;final found=await DictionaryStore.instance.search(base);result.addAll(found.where((r)=>r['word']==base||r['reading']==base).map((r)=>{...r,'matchedFrom':term}));}}catch(_){}
       }
-      if(mounted&&n==lookupRequest)setState(()=>offlineResults=result);}
+      if(mounted&&n==lookupRequest)setState(()=>offlineResults=mergeStudyDuplicates(result));}
     catch(e){if(mounted&&n==lookupRequest)setState(()=>lookupError='离线查询失败：$e');}
     finally{if(mounted&&n==lookupRequest)setState(()=>looking=false);}
   }
@@ -617,8 +617,8 @@ class _NotebookState extends State<Notebook> {
         }
       }else{
         final db=await DictionaryStore.instance.builtin();
-        final rows=await db.rawQuery('SELECT * FROM entries WHERE upper(jlpt)=? OR jlpt=? ORDER BY RANDOM() LIMIT 100',[choice,choice.substring(1)]);
-        result.addAll(rows.map((r)=>Map<String,dynamic>.from(r)));
+        final rows=await db.rawQuery('SELECT * FROM entries WHERE upper(jlpt)=? OR jlpt=? ORDER BY RANDOM() LIMIT 240',[choice,choice.substring(1)]);
+        result.addAll(mergeStudyDuplicates(rows.map((r)=>Map<String,dynamic>.from(r))).take(100));
       }
       if(!mounted)return;
       await Navigator.push(context,MaterialPageRoute(builder:(c)=>Scaffold(appBar:AppBar(title:Text(choice=='medical'?'医疗护理日语':'JLPT '+choice+' 参考词汇')),body:ListView(children:[
@@ -948,13 +948,30 @@ class _DictionaryWebPageState extends State<DictionaryWebPage>{
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(NavigationDelegate(
         onProgress:(v){if(mounted)setState(()=>progress=v);},
-        onPageFinished:(url){if(widget.initialWord!=null&&Uri.tryParse(url)?.host==widget.uri.host&&Uri.tryParse(url)?.path==widget.uri.path){highlightLegacyWord();}},
+        onPageFinished:(url){if(widget.uri.host=='www7a.biglobe.ne.jp'&&widget.uri.path.startsWith('/nifongo/data/noryoku_')&&Uri.tryParse(url)?.host==widget.uri.host&&Uri.tryParse(url)?.path==widget.uri.path){deduplicateLegacyRows();}},
         onNavigationRequest:(r)=>Uri.tryParse(r.url)?.scheme=='https'?NavigationDecision.navigate:NavigationDecision.prevent,
         onWebResourceError:(e){if(mounted&&e.isForMainFrame==true)setState(()=>error=e.description);}
       ))
       ..loadRequest(widget.uri);
   }
   String matchNote='';
+  Future<void> deduplicateLegacyRows() async{
+    try{
+      await browser.runJavaScript("""
+        (() => {
+          const seen=new Set();
+          const norm=s=>s.normalize('NFKC').trim().replace(/\\s+/g,' ');
+          for(const row of document.querySelectorAll('tr')){
+            if(row.cells.length<7 || Array.from(row.cells).some(c=>c.tagName==='TH'||c.rowSpan>1||c.colSpan>1))continue;
+            const key=JSON.stringify(Array.from(row.cells,c=>norm(c.textContent||'')));
+            if(seen.has(key))row.style.display='none';
+            else seen.add(key);
+          }
+        })();
+      """);
+    }catch(_){}
+    if(mounted&&widget.initialWord!=null)await highlightLegacyWord();
+  }
   Future<void> highlightLegacyWord() async{
     if(widget.initialWord==null)return;
     final word=jsonEncode(widget.initialWord);
@@ -965,7 +982,7 @@ class _DictionaryWebPageState extends State<DictionaryWebPage>{
           const word=$word, reading=$reading;
           const norm=s=>s.normalize('NFKC').trim().replace(/\\s+/g,'');
           const variants=s=>norm(s).split(/[、,／/]/);
-          const rows=Array.from(document.querySelectorAll('tr')).filter(r=>r.cells.length>=7);
+          const rows=Array.from(document.querySelectorAll('tr')).filter(r=>r.cells.length>=7&&r.style.display!=='none');
           const exact=rows.filter(r=>variants(r.cells[3].textContent||'').includes(norm(word))||norm(r.cells[0].textContent||'')===norm(word));
           const matches=exact.length?exact:(reading?rows.filter(r=>variants(r.cells[0].textContent||'').includes(norm(reading))):[]);
           matches.forEach(r=>{r.style.backgroundColor='#fff0a8';r.style.outline='2px solid #b58a00';r.style.color='#222';});

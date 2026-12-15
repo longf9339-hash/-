@@ -97,3 +97,28 @@ List<String> distinctReadings(dynamic raw,{String word=''}){
  return values;
 }
 String preferredReading(dynamic raw,{String word=''})=>distinctReadings(raw,word:word).firstOrNull??'';
+
+/// Merge visible duplicates without deleting source dictionary records.
+/// Different established readings remain separate.
+List<Map<String,dynamic>> mergeStudyDuplicates(Iterable<Map<String,dynamic>> entries){
+  final groups=<String,Map<String,dynamic>>{};
+  final senses=<String,Set<String>>{}, sources=<String,Set<String>>{};
+  for(final row in entries){
+    final word=(row['word']??'').toString().trim();
+    if(word.isEmpty)continue;
+    final readings=distinctReadings(row['reading'],word:word).map((v)=>const KanaKit().toHiragana(v)).toSet().toList()..sort();
+    final key=jsonEncode([word,readings]);
+    final item=groups.putIfAbsent(key,()=>{...row});
+    final meanings=senses.putIfAbsent(key,()=> <String>{});
+    meanings.addAll(cleanDictionaryText(row['meaning']).split('\n').map((v)=>v.trim()).where((v)=>v.isNotEmpty));
+    final origins=sources.putIfAbsent(key,()=> <String>{});
+    final origin=(row['origin']??'').toString().trim();
+    if(origin.isNotEmpty)origins.add(origin);
+    for(final field in ['example','translation','synonyms','antonyms','collocations','extra','pos']){
+      if(cleanDictionaryText(item[field]).isEmpty&&cleanDictionaryText(row[field]).isNotEmpty)item[field]=row[field];
+    }
+    item['meaning']=meanings.join('\n');
+    if(origins.isNotEmpty)item['origin']=origins.join(' / ');
+  }
+  return groups.values.toList();
+}
