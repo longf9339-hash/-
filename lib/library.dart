@@ -52,9 +52,15 @@ class DictionaryStore {
     final results=await db.rawQuery("SELECT e.word,e.reading,e.meaning,e.origin FROM entries e JOIN (SELECT entry_id, MIN(CASE WHEN form=? THEN 0 ELSE 1 END) AS rank FROM forms WHERE form LIKE ? ESCAPE '\\' GROUP BY entry_id ORDER BY rank LIMIT 200) f ON e.rowid=f.entry_id ORDER BY f.rank, CASE WHEN e.origin LIKE 'Tomoshi%' THEN 0 ELSE 1 END,length(e.word) LIMIT 80",[q,'$p%']);
     final zh=await db.rawQuery("SELECT word,reading,meaning,origin FROM entries WHERE meaning LIKE ? ESCAPE '\\' LIMIT 40",['%$p%']);
     final out=<Entry>[], seen=<String>{};
-    for(final r in [...mine,...zh,...results]){
+    for(final r in [...results,...mine,...zh]){
       final id=[r['origin'],r['word'],r['reading'],r['meaning']].join('\u0000');
       if(seen.add(id))out.add(Map<String,dynamic>.from(r));
+    }
+    if(results.isEmpty&&RegExp(r'[ぁ-ん]').hasMatch(q)){
+      final candidates=<String>{};
+      const endings={'られなかった':['る'],'られない':['る'],'なかった':['る','う','く','ぐ','す','つ','ぬ','ぶ','む'],'っている':['う','つ','る'],'った':['う','つ','る'],'いて':['く'],'いた':['く'],'いで':['ぐ'],'いだ':['ぐ'],'んで':['む','ぶ','ぬ'],'んだ':['む','ぶ','ぬ'],'して':['す','する'],'した':['す','する'],'ました':['る'],'ません':['る'],'て':['る'],'た':['る']};
+      for(final e in endings.entries){if(q.endsWith(e.key)&&q.length>e.key.length){final stem=q.substring(0,q.length-e.key.length);for(final suffix in e.value){candidates.add(stem+suffix);}}}
+      for(final candidate in candidates){final matches=await db.rawQuery('SELECT e.word,e.reading,e.meaning,e.origin FROM entries e JOIN forms f ON e.rowid=f.entry_id WHERE f.form=? LIMIT 8',[candidate]);for(final r in matches){final id=[r['origin'],r['word'],r['reading'],r['meaning']].join('|');if(seen.add(id))out.insert(0,{...r,'matchedFrom':q});}}
     }
     return out;
   }
@@ -181,11 +187,11 @@ class _DictionaryPageState extends State<DictionaryPage>{
     IconButton(tooltip:'导入词库',onPressed:working?null:importWords,icon:const Icon(Icons.file_download_outlined))]),
     floatingActionButton:FloatingActionButton.extended(onPressed:working?null:addWord,icon:const Icon(Icons.add),label:const Text('添加词条')),
     body:SafeArea(child:Column(children:[
-      Padding(padding:const EdgeInsets.all(12),child:TextField(controller:input,textInputAction:TextInputAction.search,onSubmitted:(_)=>search(),onChanged:(_){debounce?.cancel();request++;debounce=Timer(const Duration(milliseconds:300),search);},decoration:InputDecoration(prefixIcon:const Icon(Icons.search),suffixIcon:IconButton(onPressed:(){input.clear();search();},icon:const Icon(Icons.clear)),hintText:'日语、假名或中文（中文词库）',border:OutlineInputBorder(borderRadius:BorderRadius.circular(16))))),
+      Padding(padding:const EdgeInsets.all(12),child:TextField(controller:input,textInputAction:TextInputAction.search,onTapOutside:(_)=>FocusManager.instance.primaryFocus?.unfocus(),onSubmitted:(_){FocusManager.instance.primaryFocus?.unfocus();search();},onChanged:(_){debounce?.cancel();request++;debounce=Timer(const Duration(milliseconds:300),search);},decoration:InputDecoration(prefixIcon:const Icon(Icons.search),suffixIcon:IconButton(onPressed:(){input.clear();search();},icon:const Icon(Icons.clear)),hintText:'日语、假名或中文（中文词库）',border:OutlineInputBorder(borderRadius:BorderRadius.circular(16))))),
       Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[Expanded(child:OutlinedButton.icon(onPressed:online,icon:const Icon(Icons.language),label:const Text('在线搜索'))),const SizedBox(width:8),Expanded(child:OutlinedButton.icon(onPressed:working?null:importWords,icon:const Icon(Icons.upload_file),label:const Text('导入辞书')))])),
       if(working||searching)const LinearProgressIndicator(),
       if(error.isNotEmpty)Padding(padding:const EdgeInsets.all(12),child:Text(error)),
-      Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(12,8,12,88),children:[
+      Expanded(child:ListView(keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,padding:const EdgeInsets.fromLTRB(12,8,12,88),children:[
         if(input.text.trim().isEmpty)const Card(child:ListTile(title:Text('内置中日辞书'),subtitle:Text('无需网络或 AI 密钥。可导入日中 JSON / TSV。在线搜索将打开浏览器。'))),
         if(input.text.trim().isNotEmpty&&!searching&&error.isEmpty&&results.isEmpty)const ListTile(title:Text('本地没有找到词条'),subtitle:Text('试试原形、假名，或者使用在线搜索。')),
         ...results.map((r)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
