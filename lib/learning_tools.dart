@@ -114,3 +114,34 @@ class _HonorificPageState extends State<HonorificPage>{
     const ListTile(title:Text('医疗护理例句'),subtitle:Text('患者さんは召し上がりましたか。／こちらで血圧を測らせていただきます。／担当医に申し伝えます。'))
   ]));
 }
+
+class GrammarPage extends StatefulWidget{
+  const GrammarPage({super.key});
+  @override State<GrammarPage> createState()=>_GrammarPageState();
+}
+class _GrammarPageState extends State<GrammarPage>{
+  late final Future<List<Map<String,dynamic>>> data;
+  String q='',level='all';
+  @override void initState(){super.initState();data=load();}
+  Future<List<Map<String,dynamic>>> load() async{
+    final value=jsonDecode(await rootBundle.loadString('assets/learning/grammar.json')) as Map;
+    return (value['grammar_points'] as List).whereType<Map>().map((r)=>Map<String,dynamic>.from(r)).toList();
+  }
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('日语语法学习')),body:Column(children:[
+    const Padding(padding:EdgeInsets.all(12),child:Text('开放语法数据：595 条，原文为英语，全部为未经过母语者审核的草稿。JLPT 等级仅供参考。')),
+    Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:TextField(onChanged:(v)=>setState(()=>q=v.trim().toLowerCase()),decoration:const InputDecoration(hintText:'查询语法或英文释义',prefixIcon:Icon(Icons.search)))),
+    DropdownButton<String>(value:level,items:[for(final v in ['all','N5','N4','N3','N2','N1'])DropdownMenuItem(value:v,child:Text(v=='all'?'全部等级':v))],onChanged:(v)=>setState(()=>level=v??'all')),
+    Expanded(child:FutureBuilder<List<Map<String,dynamic>>>(future:data,builder:(c,s){
+      if(s.hasError)return Center(child:Text('语法数据读取失败：'+s.error.toString()));
+      if(!s.hasData)return const Center(child:CircularProgressIndicator());
+      final items=s.data!.where((r)=>(level=='all'||r['level']==level)&&[r['pattern'],r['meaning_en'],r['meaning_detailed']].any((v)=>v.toString().toLowerCase().contains(q))).toList();
+      return ListView.builder(itemCount:items.length,itemBuilder:(c,i){final r=items[i];return ExpansionTile(title:Text(r['pattern'].toString()),subtitle:Text(r['level'].toString()+' · '+r['meaning_en'].toString()),children:[Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        SelectableText(r['meaning_detailed']?.toString()??''),const SizedBox(height:8),SelectableText(r['formation']?.toString()??''),
+        for(final note in (r['formation_notes'] as List? ?? []))Text('• '+note.toString()),
+        for(final e in (r['examples'] as List? ?? []).whereType<Map>())ListTile(contentPadding:EdgeInsets.zero,title:SelectableText(e['japanese'].toString()),subtitle:Text(e['english']?.toString()??''),trailing:IconButton(icon:const Icon(Icons.volume_up),onPressed:()=>speakText(e['japanese'].toString()))),
+        TextButton(onPressed:()=>Clipboard.setData(ClipboardData(text:r['meaning_detailed']?.toString()??'')),child:const Text('复制英文释义')),
+        const Text('Japanese Language Data · Justin Kindrix and contributors · CC BY-SA 4.0')
+      ]))]);});
+    }))
+  ]));
+}
