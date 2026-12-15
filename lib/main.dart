@@ -673,8 +673,9 @@ class WordDetail extends StatefulWidget {
 class _WordDetailState extends State<WordDetail>{
   String ai='',wiki='',wikiError='';bool busy=false,wikiBusy=false;
   Map<String,List<Map<String,Object?>>> enrichment={};
+  List<int> pitches=[];
   late RowData entry;
-  @override void initState(){super.initState();entry={...widget.entry};refresh().then((_)async{final value=await DictionaryStore.instance.enrichment(entry);if(mounted)setState(()=>enrichment=value);});}
+  @override void initState(){super.initState();entry={...widget.entry};refresh().then((_)async{final value=await DictionaryStore.instance.enrichment(entry);final accents=await DictionaryStore.instance.pitchAccent(entry);if(mounted)setState((){enrichment=value;pitches=accents;});});}
   Future<void> refresh() async {try{final found=await DictionaryStore.instance.search(entry['word'].toString());final exact=found.where((r)=>r['word']==entry['word']&&(entry['reading']==null||r['reading']==entry['reading'])).toList();if(mounted&&exact.isNotEmpty)setState(()=>entry={...entry,...exact.first});}catch(_){}}
   Future<void> loadWiki() async{
     if(wikiBusy)return;
@@ -712,6 +713,7 @@ class _WordDetailState extends State<WordDetail>{
     Row(children:[Expanded(child:selectable(preferredReading(entry['reading'],word:entry['word'].toString()))),IconButton(tooltip:'日语发音',onPressed:()=>speakText(entry['word'].toString()),icon:const Icon(Icons.volume_up))]),
     if(distinctReadings(entry['reading'],word:entry['word'].toString()).length>1)ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('其他读音'),children:[for(final reading in distinctReadings(entry['reading'],word:entry['word'].toString()).skip(1))ListTile(title:Text(reading),trailing:IconButton(onPressed:()=>speakText(reading),icon:const Icon(Icons.volume_up_outlined)))]),
     if(posLabel(entry['pos']).isNotEmpty)Text(posLabel(entry['pos']),style:Theme.of(context).textTheme.bodyMedium),
+    if(pitches.isNotEmpty)Align(alignment:Alignment.centerLeft,child:TextButton(style:TextButton.styleFrom(padding:EdgeInsets.zero),onPressed:()=>showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('日语音调（参考）'),content:Text('当前读音：'+preferredReading(entry['reading'],word:entry['word'].toString())+'\n音调：'+pitches.join(' / ')+'\n0 表示平板型；大于0的数字表示在第几个音拍后降调。多个数字表示存在不同读法。东京式音调参考，实际语境和地区读法可能不同。\n来源：Kanjium · CC BY-SA 4.0'),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('关闭'))])),child:Text('音调 '+pitches.join(' / '),style:Theme.of(context).textTheme.bodySmall))),
     if(RegExp(r'^N[1-5]$',caseSensitive:false).hasMatch(entry['jlpt']?.toString()??''))Text('JLPT '+entry['jlpt'].toString().toUpperCase()+'（参考）'),
     if(cleanDictionaryText(entry['extra']).isNotEmpty)Text(cleanDictionaryText(entry['extra'])),
     const Divider(),const Text('中文释义',style:TextStyle(fontWeight:FontWeight.bold)),
