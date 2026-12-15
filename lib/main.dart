@@ -476,7 +476,7 @@ class _NotebookState extends State<Notebook> {
       ListTile(title:const Text('退出方式'),onTap:(){Navigator.pop(c);exitSettings();}),
       DropdownButton<int>(value:widget.prefs.getInt('randomCount')??10,isExpanded:true,items:[for(final n in [5,10,20,30])DropdownMenuItem(value:n,child:Text('随机推荐 '+n.toString()+' 个'))],onChanged:(n)async{if(n!=null){await widget.prefs.setInt('randomCount',n);if(c.mounted)refresh((){});loadRandom();}}),
       ListTile(title:const Text('清空本地导入记录'),subtitle:const Text('保留已收藏的单词'),onTap:(){Navigator.pop(c);deleteImports(imports.toList());}),
-      ListTile(title:const Text('开源许可与词库来源'),onTap:(){Navigator.pop(c);Navigator.push(context,MaterialPageRoute(builder:(c)=>Scaffold(appBar:AppBar(title:const Text('开源许可')),body:FutureBuilder<String>(future:rootBundle.loadString('assets/OPEN_DATA_NOTICE.md'),builder:(c,s)=>ListView(padding:const EdgeInsets.all(16),children:[TextButton(onPressed:()=>showLicensePage(context:c,applicationName:'KotobaNote',applicationVersion:'0.4.6'),child:const Text('Flutter 及依赖许可')),SelectableText(s.data??'正在读取许可说明…')])))));}),
+      ListTile(title:const Text('开源许可与词库来源'),onTap:(){Navigator.pop(c);Navigator.push(context,MaterialPageRoute(builder:(c)=>Scaffold(appBar:AppBar(title:const Text('开源许可')),body:FutureBuilder<String>(future:rootBundle.loadString('assets/OPEN_DATA_NOTICE.md'),builder:(c,s)=>ListView(padding:const EdgeInsets.all(16),children:[TextButton(onPressed:()=>showLicensePage(context:c,applicationName:'KotobaNote',applicationVersion:'0.4.6'),child:const Text('Flutter 及依赖许可')),SelectableText(s.data??'正在读取许可说明…'),TextButton(onPressed:()async{final notice=await rootBundle.loadString('assets/learning/LICENSE.txt');if(c.mounted)showDialog<void>(context:c,builder:(d)=>AlertDialog(title:const Text('Japanese Language Data 许可'),content:SingleChildScrollView(child:SelectableText(notice)),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('关闭'))]));},child:const Text('补充学习数据完整许可'))])))));}),
       ListTile(title:const Text('导出 JSON 备份'),subtitle:const Text('词汇、单词本、历史、识别文本；不含密钥和原始图片'),onTap:(){Navigator.pop(c);backup();}),
       ListTile(title:const Text('恢复 JSON 备份'),onTap:(){Navigator.pop(c);backup(restore:true);})
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('关闭'))])));
@@ -570,6 +570,7 @@ class _NotebookState extends State<Notebook> {
         if(v=='studystats')studyStats();
         if(v=='studytopics')studyTopics();
         if(v=='analysis')openAnalysis(query.text);
+        if(v=='grammar')Navigator.push(context,MaterialPageRoute(builder:(_)=>const GrammarPage()));
         if(v=='honorific')Navigator.push(context,MaterialPageRoute(builder:(_)=>const HonorificPage()));
         if(v=='ai')configureAI();
         if(v=='syncsettings')configure();
@@ -579,6 +580,7 @@ class _NotebookState extends State<Notebook> {
         if(v=='books')Navigator.push(context,MaterialPageRoute(builder:(_)=>BooksPage(onSave:saveFromDictionary)));
       },itemBuilder:(_)=>const [
         PopupMenuItem(value:'analysis',child:ListTile(leading:Icon(Icons.segment),title:Text('离线句子分析 / 假名'))),
+        PopupMenuItem(value:'grammar',child:ListTile(leading:Icon(Icons.menu_book),title:Text('离线语法学习'))),
         PopupMenuItem(value:'honorific',child:ListTile(leading:Icon(Icons.record_voice_over_outlined),title:Text('敬语学习'))),
         PopupMenuItem(value:'studytopics',child:ListTile(leading:Icon(Icons.category_outlined),title:Text('专题词汇 / JLPT'))),
         PopupMenuItem(value:'studystats',child:ListTile(leading:Icon(Icons.bar_chart),title:Text('学习统计'))),
@@ -682,8 +684,9 @@ class WordDetail extends StatefulWidget {
 class _WordDetailState extends State<WordDetail>{
   String ai='',wiki='',wikiError='';bool busy=false,wikiBusy=false;
   Map<String,List<Map<String,Object?>>> enrichment={};
+  List<Map<String,dynamic>> ruby=[];
   late RowData entry;
-  @override void initState(){super.initState();entry={...widget.entry};refresh().then((_)async{final value=await DictionaryStore.instance.enrichment(entry);if(mounted)setState(()=>enrichment=value);});}
+  @override void initState(){super.initState();entry={...widget.entry};refresh().then((_)async{final value=await DictionaryStore.instance.enrichment(entry);final aligned=await DictionaryStore.instance.rubySegments(entry);if(mounted)setState((){enrichment=value;ruby=aligned;});});}
   Future<void> refresh() async {try{final found=await DictionaryStore.instance.search(entry['word'].toString());final exact=found.where((r)=>r['word']==entry['word']&&(entry['reading']==null||r['reading']==entry['reading'])).toList();if(mounted&&exact.isNotEmpty)setState(()=>entry={...entry,...exact.first});}catch(_){}}
   Future<void> loadWiki() async{
     if(wikiBusy)return;
@@ -717,7 +720,7 @@ class _WordDetailState extends State<WordDetail>{
     return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[...state.contextMenuButtonItems,if(selected.isNotEmpty)ContextMenuButtonItem(label:'查词',onPressed:(){ContextMenuController.removeAny();widget.onLookup(selected);}),if(selected.isNotEmpty)ContextMenuButtonItem(label:'翻译',onPressed:(){ContextMenuController.removeAny();widget.onTranslate(selected);})]);
   });
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('词条详情'),actions:[IconButton(icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>widget.onSave(entry))]),body:ListView(padding:const EdgeInsets.all(20),children:[
-    Text(entry['word'].toString(),style:Theme.of(context).textTheme.headlineLarge),
+    if(ruby.isEmpty)Text(entry['word'].toString(),style:Theme.of(context).textTheme.headlineLarge)else Wrap(children:[for(final part in ruby)Column(mainAxisSize:MainAxisSize.min,children:[Text(part['rt']?.toString()??'',style:Theme.of(context).textTheme.labelSmall),Text(part['ruby'].toString(),style:Theme.of(context).textTheme.headlineLarge)])]),
     Row(children:[Expanded(child:selectable(entry['reading']?.toString()??'')),IconButton(tooltip:'日语发音',onPressed:()=>speakText(entry['word'].toString()),icon:const Icon(Icons.volume_up))]),
     if((entry['reading']??'').toString().isNotEmpty)Text(const KanaKit().toRomaji(entry['reading'].toString())),
     for(final key in ['pos','jlpt','extra'])if((entry[key]??'').toString().isNotEmpty)Text({'pos':'词性','jlpt':'JLPT 参考','extra':'补充说明'}[key]!+' · '+entry[key].toString()),
