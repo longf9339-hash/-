@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:math';
+import 'package:crypto/crypto.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -43,7 +46,8 @@ class _ChatPanelState extends State<ChatPanel>{
   final input=TextEditingController(),scroll=ScrollController();
   final List<Map<String,dynamic>> sessions=[];
   int active=0;
-  bool loading=false;
+  bool loading=false, webMode=false;
+  WebViewController? webController;
   String provider='deepseek',model='deepseek-chat',endpoint='',key='',error='';
   String? photo;
   List<Map<String,dynamic>> get messages=>(sessions[active]['messages'] as List).cast<Map<String,dynamic>>();
@@ -116,7 +120,8 @@ class _ChatPanelState extends State<ChatPanel>{
   }
   @override Widget build(BuildContext context)=>Column(children:[
     Row(children:[Expanded(child:Text(provider+' · '+model,overflow:TextOverflow.ellipsis)),IconButton(tooltip:'模型设置',onPressed:loading?null:settings,icon:const Icon(Icons.settings_outlined)),IconButton(tooltip:'新对话',onPressed:loading?null:(){setState((){sessions.add({'title':'新对话','messages':<Map<String,dynamic>>[]});active=sessions.length-1;error='';});persist();},icon:const Icon(Icons.add)),PopupMenuButton<int>(tooltip:'会话历史',enabled:!loading,onSelected:(v){setState((){active=v;error='';});bottom();},itemBuilder:(_)=>[for(var i=0;i<sessions.length;i++)PopupMenuItem(value:i,child:Text(sessions[i]['title'].toString()))])]),
-    Wrap(children:[TextButton(onPressed:()=>widget.openWeb('DeepSeek',null),child:const Text('DeepSeek 网页版')),TextButton(onPressed:()=>widget.openWeb('Gemini',null),child:const Text('Gemini 网页版'))]),
+    Wrap(children:[ChoiceChip(label:const Text('原生 API 对话'),selected:!webMode,onSelected:(_)=>setState(()=>webMode=false)),ChoiceChip(label:const Text('DeepSeek 账号登录'),selected:webMode,onSelected:(_){webController??=WebViewController()..setJavaScriptMode(JavaScriptMode.unrestricted)..setNavigationDelegate(NavigationDelegate(onNavigationRequest:(r)=>Uri.tryParse(r.url)?.scheme=='https'?NavigationDecision.navigate:NavigationDecision.prevent))..loadRequest(Uri.parse('https://chat.deepseek.com/'));setState(()=>webMode=true);}),TextButton(onPressed:()=>widget.openWeb('Gemini',null),child:const Text('Gemini 网页版'))]),
+    if(webMode)...[const Text('官方网页直接嵌在本标签页，登录由 DeepSeek 处理；不是原生 API 授权。'),Expanded(child:WebViewWidget(controller:webController!))]else...[
     Expanded(child:ListView(controller:scroll,padding:const EdgeInsets.all(10),children:[
       for(final m in messages)Align(alignment:m['role']=='user'?Alignment.centerRight:Alignment.centerLeft,child:Container(margin:const EdgeInsets.symmetric(vertical:6),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:m['role']=='user'?Theme.of(context).colorScheme.primaryContainer:Theme.of(context).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(14)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         SelectableText(m['content'].toString(),contextMenuBuilder:(c,state){final selection=state.textEditingValue.selection;final v=selection.isValid&&!selection.isCollapsed?selection.textInside(state.textEditingValue.text):'';return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[...state.contextMenuButtonItems,if(v.isNotEmpty)ContextMenuButtonItem(label:'查词',onPressed:(){ContextMenuController.removeAny();widget.lookup(v);}),if(v.isNotEmpty)ContextMenuButtonItem(label:'收藏',onPressed:(){ContextMenuController.removeAny();widget.onSave({'word':v});})]);}),
@@ -127,5 +132,29 @@ class _ChatPanelState extends State<ChatPanel>{
     ])),
     if(photo!=null)ListTile(title:const Text('已附加图片（发送后不会保存在聊天历史中）'),trailing:IconButton(onPressed:()=>setState(()=>photo=null),icon:const Icon(Icons.close))),
     Row(children:[IconButton(tooltip:'附加图片',onPressed:loading?null:()async{try{final image=await ImagePicker().pickImage(source:ImageSource.gallery,maxWidth:1280);if(image==null)return;final bytes=await image.readAsBytes();if(bytes.length>4*1024*1024)throw Exception('请选择小于4MB的图片');if(mounted)setState(()=>photo=base64Encode(bytes));}catch(e){if(mounted)setState(()=>error=e.toString());}},icon:const Icon(Icons.add_photo_alternate_outlined)),Expanded(child:TextField(controller:input,minLines:1,maxLines:4,decoration:const InputDecoration(hintText:'输入问题…'),onSubmitted:(_)=>send())),IconButton(onPressed:loading?null:()=>send(),icon:const Icon(Icons.send))])
+    ]
   ]);
+}
+
+Future<String> translateOfficial(String engine,String text,bool japanese) async{
+  if(engine=='google'){
+    final key=await secureStore.read(key:'translateGoogleKey')??'';
+    if(key.isEmpty)throw Exception('请先配置 Google Cloud Translation API Key');
+    final response=await http.post(Uri.https('translation.googleapis.com','/language/translate/v2',{'key':key}),headers:{'Content-Type':'application/json'},body:jsonEncode({'q':text,'source':japanese?'ja':'zh-CN','target':japanese?'zh-CN':'ja','format':'text'})).timeout(const Duration(seconds:30));
+    if(response.statusCode!=200)throw Exception('Google 翻译 HTTP '+response.statusCode.toString());
+    final data=jsonDecode(response.body);
+    return data['data']['translations'][0]['translatedText'].toString();
+  }
+  if(engine=='baidu'){
+    final appid=await secureStore.read(key:'translateBaiduAppId')??'', secret=await secureStore.read(key:'translateBaiduSecret')??'';
+    if(appid.isEmpty||secret.isEmpty)throw Exception('请配置百度翻译 APP ID 和密钥');
+    final salt=Random.secure().nextInt(2147483647).toString();
+    final sign=md5.convert(utf8.encode(appid+text+salt+secret)).toString();
+    final res=await http.post(Uri.https('fanyi-api.baidu.com','/api/trans/vip/translate'),body:{'q':text,'from':japanese?'jp':'zh','to':japanese?'zh':'jp','appid':appid,'salt':salt,'sign':sign}).timeout(const Duration(seconds:30));
+    if(res.statusCode!=200)throw Exception('百度翻译 HTTP '+res.statusCode.toString());
+    final data=jsonDecode(res.body);
+    if(data['error_code']!=null)throw Exception('百度翻译错误 '+data['error_code'].toString());
+    return (data['trans_result'] as List).map((r)=>r['dst'].toString()).join('\n');
+  }
+  return translateOffline(text,japanese);
 }
