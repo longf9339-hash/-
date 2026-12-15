@@ -75,16 +75,32 @@ jobs:
           ks="$(mktemp)"
           trap 'rm -f "$ks"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ks"
-          "$signer" sign --ks "$ks" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out "${apk%.apk}-signed.apk" "$apk"
-          mv "${apk%.apk}-signed.apk" "$apk"
-          "$signer" verify --verbose --print-certs "$apk" > android-signing-certificate.txt
-          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' android-signing-certificate.txt | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
           expected="$(printf '%s' "$ANDROID_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
           [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
-          if [ "$actual" != "$expected" ]; then
-            echo "::error::APK certificate does not match pinned baseline. Refusing to publish."
+          keytool -exportcert -keystore "$ks" -alias "$ANDROID_KEY_ALIAS" -storepass:env ANDROID_KEYSTORE_PASSWORD -file "$ks.der"
+          trap 'rm -f "$ks" "$ks.der"' EXIT
+          key_fingerprint="$(sha256sum "$ks.der" | cut -d ' ' -f 1)"
+          if [ "$key_fingerprint" != "$expected" ]; then
+            echo "::error::Keystore certificate does not match pinned SHA-256. Check existing secrets; do not generate a replacement key."
             exit 1
           fi
+          echo "Keystore certificate matches pinned baseline."
+          "$signer" sign --ks "$ks" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out "$apk.signed" "$apk"
+          mv "$apk.signed" "$apk"
+          "$signer" verify --verbose --print-certs "$apk" > android-signing-certificate.txt
+          cat android-signing-certificate.txt
+          python3 - <<'PY'
+          import os, pathlib, re
+          expected = re.sub(r'[:\s]', '', os.environ['ANDROID_CERT_SHA256']).lower()
+          report = pathlib.Path('android-signing-certificate.txt').read_text()
+          digests = [re.sub(r'[:\s]', '', m).lower() for m in re.findall(
+              r'(?im)^\s*(?:V[\d.]+\s+)?Signer\b[^\r\n]*?certificate SHA-256 digest\s*:\s*([0-9a-f:]+)\s*$', report)]
+          if not digests:
+              raise SystemExit('No APK signer certificate SHA-256 found in verification output.')
+          if set(digests) != {expected}:
+              raise SystemExit('APK signer certificate mismatch: refusing to publish.')
+          print(f'All {len(digests)} reported signer certificate digests match the pinned baseline.')
+          PY
           sha256sum "$apk" > android-apk-sha256.txt
           echo "APK signature verified against pinned certificate."
       - uses: actions/upload-artifact@v5
