@@ -44,7 +44,10 @@ def main():
         for form,rid in db.execute('SELECT form,entry_id FROM forms'):
             by_form[form].add(rid)
         readings={rid:{hira(r.strip()) for r in reading.split(' / ') if r.strip()} for rid,reading in db.execute('SELECT rowid,reading FROM entries') if reading}
+        stored={}
         def insert(rid,sid,japanese,english,surface,sense,curated):
+            if sid in stored and stored[sid]!=japanese:return
+            stored[sid]=japanese
             # Never attach a current translation to an older, edited Japanese sentence.
             same=sid in jp and jp[sid][0]==japanese
             zid,cn,ca=chinese(sid) if same else ('','','')
