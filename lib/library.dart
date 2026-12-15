@@ -24,7 +24,7 @@ class DictionaryStore {
   Future<Database> _openBuiltin() async {
     final dir=await getDatabasesPath();
     await Directory(dir).create(recursive:true);
-    final file=File('$dir/kotoba_jmdict_v3.sqlite');
+    final file=File('$dir/kotoba_zh_v4.sqlite');
     if(!await file.exists()){
       final asset=await rootBundle.load('assets/dictionary.sqlite');
       final tmp=File(file.path+'.tmp');
@@ -159,7 +159,7 @@ class _DictionaryPageState extends State<DictionaryPage>{
       final groups=await store.groups();
       if(!mounted)return;
       final selected=await showDialog<String>(context:context,builder:(c)=>SimpleDialog(title:const Text('词库管理'),children:[
-        const ListTile(title:Text('JMdict 日英 + 基础日中'),subtitle:Text('内置，不可删除')),
+        const ListTile(title:Text('内置中日辞书'),subtitle:Text('内置，不可删除')),
         if(groups.isEmpty)const Padding(padding:EdgeInsets.all(16),child:Text('尚未导入自定义词库')),
         ...groups.map((g)=>SimpleDialogOption(onPressed:()=>Navigator.pop(c,g['origin'].toString()),child:ListTile(contentPadding:EdgeInsets.zero,title:Text(g['origin'].toString()),subtitle:Text(g['count'].toString()+' 条'),trailing:const Icon(Icons.delete_outline)))),
         SimpleDialogOption(onPressed:()=>Navigator.pop(c),child:const Text('关闭'))
@@ -185,14 +185,14 @@ class _DictionaryPageState extends State<DictionaryPage>{
       if(working||searching)const LinearProgressIndicator(),
       if(error.isNotEmpty)Padding(padding:const EdgeInsets.all(12),child:Text(error)),
       Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(12,8,12,88),children:[
-        if(input.text.trim().isEmpty)const Card(child:ListTile(title:Text('内置 JMdict + 日中基础辞书'),subtitle:Text('无需网络或 AI 密钥。可导入日中 JSON / TSV。在线搜索将打开浏览器。'))),
+        if(input.text.trim().isEmpty)const Card(child:ListTile(title:Text('内置中日辞书'),subtitle:Text('无需网络或 AI 密钥。可导入日中 JSON / TSV。在线搜索将打开浏览器。'))),
         if(input.text.trim().isNotEmpty&&!searching&&error.isEmpty&&results.isEmpty)const ListTile(title:Text('本地没有找到词条'),subtitle:Text('试试原形、假名，或者使用在线搜索。')),
         ...results.map((r)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(children:[Expanded(child:Text(r['word'].toString(),style:Theme.of(context).textTheme.titleLarge)),IconButton(tooltip:'加入单词本',onPressed:()=>widget.onSave(r),icon:const Icon(Icons.bookmark_add_outlined))]),
           if((r['reading']??'').toString().isNotEmpty)Text(r['reading'].toString(),style:TextStyle(color:Theme.of(context).colorScheme.primary)),
           const SizedBox(height:6),SelectableText(r['meaning'].toString()),const SizedBox(height:8),Text(r['origin'].toString(),style:Theme.of(context).textTheme.bodySmall)
         ])))),
-        const Padding(padding:EdgeInsets.all(8),child:Text('JMdict © EDRDG · CC BY-SA 4.0 · 已转换为 SQLite 并简化字段。')),
+        const Padding(padding:EdgeInsets.all(8),child:Text('KotobaNote 中文基础词库 · 支持自定义中日词库。')),
         Align(alignment:Alignment.centerLeft,child:TextButton(onPressed:()=>launchUrl(Uri.parse('https://www.edrdg.org/edrdg/licence.html'),mode:LaunchMode.externalApplication),child:const Text('辞书许可与来源')))
       ]))
     ])));
