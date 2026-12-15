@@ -229,7 +229,7 @@ class _NotebookState extends State<Notebook> {
     String value='';
     final shared=await showDialog<String>(context:context,builder:(c)=>StatefulBuilder(builder:(c,refresh)=>AlertDialog(title:const Text('导入小红书学习内容'),content:Column(mainAxisSize:MainAxisSize.min,children:[
       const Text('粘贴完整分享文字或链接，也可从相册识别截图。仅链接无法自动获取笔记正文。'),
-      TextFormField(key:ValueKey(value.isEmpty),initialValue:value,maxLines:5,onChanged:(v)=>value=v,decoration:const InputDecoration(hintText:'分享文案 / 链接 / 日语正文')),
+      TextFormField(initialValue:value,maxLines:5,onChanged:(v)=>value=v,decoration:const InputDecoration(hintText:'分享文案 / 链接 / 日语正文')),
       TextButton.icon(onPressed:()async{final data=await Clipboard.getData(Clipboard.kTextPlain);if(c.mounted)Navigator.pop(c,data?.text??value);},icon:const Icon(Icons.content_paste),label:const Text('直接导入剪贴板'))
     ]),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('取消')),FilledButton(onPressed:()=>Navigator.pop(c,value),child:const Text('继续'))])));
     if(!mounted||shared==null)return;
@@ -279,7 +279,7 @@ class _NotebookState extends State<Notebook> {
       TextButton.icon(onPressed:readingImages?null:()async{setDialog(()=>readingImages=true);try{final picked=await ImagePicker().pickMultiImage(maxWidth:1800);if(picked.isEmpty)return;final recognized=<String>[];for(final photo in picked.take(10)){final bytes=await photo.readAsBytes();if(bytes.length>8*1024*1024)throw Exception('图片过大');final dir=Directory((await getApplicationDocumentsDirectory()).path+'/ocr_images');await dir.create(recursive:true);final saved=await File(photo.path).copy(dir.path+'/'+DateTime.now().microsecondsSinceEpoch.toString()+'_'+photo.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'),'_'));images.add(saved.path);if(cloudOcr){final result=await api('/ocr',{'image':base64Encode(bytes),'vertical':vertical});recognized.add(result['text'].toString());}else{final value=await PlatformTextRecognizer.instance.recognizeText(photo.path,script:chineseOcr?TextRecognitionScript.chinese:TextRecognitionScript.japanese);if(value.trim().isNotEmpty)recognized.add(value);}}if(recognized.isEmpty)throw Exception('没有识别到文字，请更换清晰截图或切换识别语言');if(c.mounted){input.text=[input.text,...recognized].where((v)=>v.trim().isNotEmpty).join('\n');setDialog(()=>ai=cloudOcr&&aiReady);draft??={'id':DateTime.now().microsecondsSinceEpoch.toString(),'time':DateTime.now().toIso8601String(),'words':<RowData>[]};draft!['text']=input.text;draft!['origin']=source.text;draft!['images']=[...images];if(!imports.contains(draft))imports.insert(0,draft!);await persistImports();}}catch(e){notify(e.toString());}finally{if(c.mounted)setDialog(()=>readingImages=false);}},icon:const Icon(Icons.image_outlined),label:Text(readingImages?'正在识别…':'选择多张图片识别（最多10张）')),
       CheckboxListTile(value:ai,onChanged:(v)=>setDialog(()=>ai=v??false),title:const Text('AI 提取和原创例句（所选 AI 或自有后端）'),controlAffinity:ListTileControlAffinity.leading)
     ]))),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),FilledButton(onPressed:readingImages?null:()=>Navigator.pop(c,true),child:const Text('导入单词'))])));
-    final text=input.text.trim(), origin=source.text.trim();input.dispose();source.dispose();if(ok!=true||!mounted)return;if(text.isEmpty){notify('请先粘贴正文或识别截图，链接本身不包含笔记内容');return;}
+    final text=input.text.trim(), origin=source.text.trim();input.dispose();source.dispose();if(!mounted)return;if(ok!=true){if(draft!=null){setState(()=>tab=1);notify('识别原文已保留在导入记录');}return;}if(text.isEmpty){notify('请先粘贴正文或识别截图，链接本身不包含笔记内容');return;}
     setState(()=>busy=true);
     final record=draft??{'id':DateTime.now().microsecondsSinceEpoch.toString(),'time':DateTime.now().toIso8601String(),'images':images,'words':<RowData>[]};
     record['text']=text;record['origin']=origin;
@@ -294,13 +294,12 @@ class _NotebookState extends State<Notebook> {
           if(!mounted)return;
           final parts=line.split('|').map((s)=>s.trim()).toList();if(parts.first.isEmpty)continue;
           if(parts.length>1){String at(int n)=>n<parts.length?parts[n]:'';add({'word':at(0),'reading':at(1),'meaning':at(2),'example':at(3),'translation':at(4)});continue;}
-          final tokens=RegExp(r'[\u3040-\u30ff\u3400-\u9fff々ー]+').allMatches(line).map((m)=>m.group(0)!).take(20);
-          for(final word in tokens){if(matched.length>=100)break;final r=await DictionaryStore.instance.search(word);if(!mounted)return;final exact=r.where((v)=>v['word']==word||v['reading']==word||v['matchedFrom']==word).toList();if(exact.isNotEmpty){add(exact.first);}else if(word.length<=12){add({'word':word,'meaning':'本地暂无释义'});}}
+          for(final r in await DictionaryStore.instance.extractWords(line,limit:30)){if(!mounted)return;if(matched.length>=100)break;add(r);}
         }
       }
     }catch(e){notify('词汇匹配失败，原文已保存：'+e.toString());}
     finally{record['words']=matched;await persistImports();if(mounted)setState(()=>busy=false);}
-    if(mounted){notify('原文及匹配结果已保存');await showImport(record);}
+    if(mounted){setState(()=>tab=1);notify('原文及匹配结果已保存');await showImport(record);}
   }
   Future<void> makeExamples(RowData r) async {
     if(!aiReady){notify('请先设置 AI 接口或自有后端');return;}
