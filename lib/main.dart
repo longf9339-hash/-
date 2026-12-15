@@ -253,17 +253,27 @@ class _NotebookState extends State<Notebook> {
       if(selected.isNotEmpty)ContextMenuButtonItem(label:'查辞书',onPressed:(){ContextMenuController.removeAny();Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:saveFromDictionary,initial:selected)));})
     ]);
   });
-  Widget card(RowData r,{bool reviewing=false})=>Card(
-    margin:const EdgeInsets.symmetric(vertical:7),
-    child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Row(children:[if(tab==2&&batchMode)Checkbox(value:batchIds.contains(r['id']),onChanged:(v)=>setState((){if(v==true){batchIds.add(r['id'].toString());}else{batchIds.remove(r['id']);}})),Expanded(child:Text(r['word']??'',style:Theme.of(context).textTheme.headlineSmall)),IconButton(onPressed:()=>saveFromDictionary(r),icon:Icon(memberships(r).isNotEmpty?Icons.bookmark:Icons.bookmark_border)),PopupMenuButton<String>(onSelected:(v){if(v=='delete')put(r['id'],{'deleted':true});},itemBuilder:(_)=>[const PopupMenuItem(value:'delete',child:Text('删除卡片'))])]),
-      Text(r['reading']??'',style:TextStyle(color:Theme.of(context).colorScheme.primary)),
-      if(reviewing) ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('点击查看释义'),children:[learningText(r['meaning']??''),learningText(r['example']??''),learningText(r['translation']??'')]) else ...[const SizedBox(height:8),learningText(r['meaning']??''),if((r['example']??'')!='')...[const Divider(),learningText(r['example']),learningText(r['translation']??'')]],
-      if(!reviewing)...[for(final ex in (r['extraExamples'] as List? ?? [])) Padding(padding:const EdgeInsets.only(top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[learningText(ex['example']??''),learningText(ex['translation']??'')])),TextButton.icon(onPressed:busy?null:()=>makeExamples(r),icon:const Icon(Icons.auto_awesome),label:const Text('AI 场景造句'))],
-      if(r['demo']==true)const Text('示例内容',style:TextStyle(fontSize:12,color:Colors.grey)),
-      if((r['origin']??'')!='')Text('出处：'+r['origin'].toString(),style:const TextStyle(fontSize:12)),
-      if(reviewing)Row(children:[Expanded(child:OutlinedButton(onPressed:()=>review(r,false),child:const Text('没记住'))),const SizedBox(width:8),Expanded(child:FilledButton(onPressed:()=>review(r,true),child:const Text('记住了')))])
-    ])));
+  final List<RowData> history=[];
+  Map<String,String> get networkSources=>{'Weblio 日中':'https://cjjc.weblio.jp/content/{word}','コトバンク':'https://kotobank.jp/search?q={word}','Weblio 国語':'https://www.weblio.jp/content/{word}','北辞郎':'https://www.ctrans.org/','爱知大学':'https://hcs.aichi-u.ac.jp/php/search.php','维基词典':'https://ja.wiktionary.org/wiki/{word}',for(final r in rows.values.where((r)=>r['kind']=='networkdict'&&r['deleted']!=true)) r['name'].toString():r['url'].toString()};
+  Future<void> networkSettings() async {
+    String name='',url='';
+    await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('网络词典管理'),content:SizedBox(width:400,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      for(final r in rows.values.where((r)=>r['kind']=='networkdict'&&r['deleted']!=true)) ListTile(title:Text(r['name'].toString()),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:(){put(r['id'],{'deleted':true});Navigator.pop(c);})),
+      TextField(onChanged:(v)=>name=v,decoration:const InputDecoration(labelText:'词典名称')),
+      TextField(onChanged:(v)=>url=v,decoration:const InputDecoration(labelText:'HTTPS 查询网址，使用 {word} 作为关键词'))
+    ]))),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('关闭')),FilledButton(onPressed:(){final u=Uri.tryParse(url.replaceAll('{word}','test'));if(name.trim().isEmpty||u?.scheme!='https'||u!.host.isEmpty||!url.contains('{word}')){notify('请输入有效 HTTPS 查询模板');return;}put(idFor('networkdict',name),{'kind':'networkdict','name':name.trim(),'url':url,'deleted':false});Navigator.pop(c);},child:const Text('添加'))]));
+  }
+  Future<void> openDetail(RowData r) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final word=r['word'].toString();
+    history.removeWhere((v)=>v['word']==word);history.insert(0,r);
+    await Navigator.push(context,MaterialPageRoute(builder:(_)=>WordDetail(entry:r,sources:networkSources,onSave:saveFromDictionary,onTranslate:openTranslation,onLookup:(v) async {final found=await DictionaryStore.instance.search(v);if(mounted)openDetail(found.isEmpty?{'word':v}:found.first);},onAI:()async{final result=await gemini('/translate',{'text':'请详细解释日语词汇 '+word+'，包括词性、近反义词、搭配和例句'});return [result['translation'],result['analysis'],result['polite']].whereType<String>().join('\n\n');})));
+    if(mounted)setState((){});
+  }
+  Widget card(RowData r,{bool reviewing=false})=>ListTile(
+    leading:tab==2&&batchMode?Checkbox(value:batchIds.contains(r['id']),onChanged:(v)=>setState((){if(v==true){batchIds.add(r['id'].toString());}else{batchIds.remove(r['id']);}})):null,
+    title:Text(r['word']?.toString()??''),subtitle:Text([r['reading'],r['meaning']].whereType<String>().join('  '),maxLines:2,overflow:TextOverflow.ellipsis),
+    trailing:const Icon(Icons.chevron_right),onTap:()=>openDetail(r),onLongPress:()=>saveFromDictionary(r));
   void openTranslation([String initial='']) {
     Navigator.push(context,MaterialPageRoute(builder:(_)=>TranslationPage(initial:initial,translate:(text) async {
       if(geminiKey.isEmpty)throw Exception('请设置 AI API 密钥，或使用 DeepSeek 网页版');
@@ -321,7 +331,7 @@ class _NotebookState extends State<Notebook> {
   }
   Widget bookControls()=>Column(children:[
     Row(children:[Expanded(child:DropdownButton<String>(isExpanded:true,value:wordbooks.containsKey(bookFilter)?bookFilter:'all',items:[const DropdownMenuItem(value:'all',child:Text('全部收藏')),for(final b in wordbooks.entries)DropdownMenuItem(value:b.key,child:Text(b.value+' ('+cards.where((r)=>memberships(r).contains(b.key)).length.toString()+')'))],onChanged:(v)=>setState((){bookFilter=v??'all';bookReview=false;batchIds.clear();}))),IconButton(tooltip:'创建单词本',onPressed:()=>editBook(),icon:const Icon(Icons.create_new_folder_outlined)),if(bookFilter!='all'&&bookFilter!='default')PopupMenuButton<String>(onSelected:(v){if(v=='rename'){editBook(bookFilter);}else{deleteBook(bookFilter);}},itemBuilder:(_)=>const [PopupMenuItem(value:'rename',child:Text('重命名')),PopupMenuItem(value:'delete',child:Text('删除单词本'))])]),
-    Wrap(spacing:8,children:[ChoiceChip(label:const Text('收藏时间'),selected:bookSort=='recent',onSelected:(_)=>setState(()=>bookSort='recent')),ChoiceChip(label:const Text('假名排序'),selected:bookSort=='kana',onSelected:(_)=>setState(()=>bookSort='kana')),ChoiceChip(label:const Text('随机复习'),selected:bookReview&&!missedOnly,onSelected:(v)=>setState((){bookReview=v;missedOnly=false;})),ChoiceChip(label:const Text('错词复习'),selected:bookReview&&missedOnly,onSelected:(v)=>setState((){bookReview=v;missedOnly=v;})),FilterChip(label:const Text('批量管理'),selected:batchMode,onSelected:(v)=>setState((){batchMode=v;batchIds.clear();}))]),
+    Wrap(spacing:8,children:[ChoiceChip(label:const Text('收藏时间'),selected:bookSort=='recent',onSelected:(_)=>setState(()=>bookSort='recent')),ChoiceChip(label:const Text('假名排序'),selected:bookSort=='kana',onSelected:(_)=>setState(()=>bookSort='kana')),FilterChip(label:const Text('批量管理'),selected:batchMode,onSelected:(v)=>setState((){batchMode=v;batchIds.clear();}))]),
     if(batchMode)TextButton(onPressed:batchIds.isEmpty?null:batchEdit,child:Text('移动 / 设置收藏分类 ('+batchIds.length.toString()+')'))
   ]);
   @override Widget build(BuildContext context){
@@ -331,8 +341,9 @@ class _NotebookState extends State<Notebook> {
     final filtered=cards.where((r)=> (tab!=2||(memberships(r).isNotEmpty&&(bookFilter=='all'||memberships(r).contains(bookFilter))&&(!bookReview||!missedOnly||r['missed']==true))) && [r['word'],r['reading'],r['meaning']].any((s)=>s.toString().toLowerCase().contains(q))).toList();
     if(tab==2){if(bookReview){filtered.shuffle();}else if(bookSort=='kana'){filtered.sort((a,b)=>(a['reading']??a['word']).toString().compareTo((b['reading']??b['word']).toString()));}else{filtered.sort((a,b)=>((b['collectedAt']??b['updated']??0) as int).compareTo((a['collectedAt']??a['updated']??0) as int));}}
     return Scaffold(
-      appBar:AppBar(title:Text(['KotobaNote','我的学习源','单词本','今日复习'][tab]),actions:[PopupMenuButton<String>(tooltip:'辞书与阅读',onSelected:(v){
+      appBar:AppBar(title:Text(['KotobaNote','我的学习源','单词本','查询历史'][tab]),actions:[PopupMenuButton<String>(tooltip:'辞书与阅读',onSelected:(v){
         if(v=='translate')openTranslation();
+        if(v=='network')networkSettings();
         if(v=='ai')configureAI();
         if(v=='syncsettings')configure();
         if(v=='syncnow')sync();
@@ -340,6 +351,7 @@ class _NotebookState extends State<Notebook> {
         if(v=='dictionary')Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:saveFromDictionary)));
         if(v=='books')Navigator.push(context,MaterialPageRoute(builder:(_)=>BooksPage(onSave:saveFromDictionary)));
       },itemBuilder:(_)=>const [
+        PopupMenuItem(value:'network',child:ListTile(leading:Icon(Icons.language),title:Text('网络词典管理'))),
         PopupMenuItem(value:'translate',child:ListTile(leading:Icon(Icons.translate),title:Text('语句翻译'))),
         PopupMenuItem(value:'dictionary',child:ListTile(leading:Icon(Icons.menu_book),title:Text('离线辞书'))),
         PopupMenuItem(value:'books',child:ListTile(leading:Icon(Icons.local_library_outlined),title:Text('EPUB 书架'))),
@@ -358,15 +370,17 @@ class _NotebookState extends State<Notebook> {
           if(lookupError.isNotEmpty)Text(lookupError),
           if(query.text.trim().isEmpty)const ListTile(title:Text('中日离线辞书'),subtitle:Text('输入日语、假名或中文即可查询，无需联网')),
           if(query.text.trim().isNotEmpty&&!looking&&lookupError.isEmpty&&offlineResults.isEmpty)const ListTile(title:Text('未找到词条')),
-          for(final r in offlineResults)Card(child:ListTile(onTap:(){FocusManager.instance.primaryFocus?.unfocus();Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:saveFromDictionary,initial:r['word'].toString())));},title:Text(r['word'].toString()),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(r['reading'].toString()),learningText(r['meaning'].toString())]),trailing:IconButton(icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>saveFromDictionary(r))))
+          for(final r in offlineResults)card(r),
+          if(query.text.trim().isNotEmpty&&!looking)ListTile(leading:const Icon(Icons.language),title:const Text('网络词典查询'),onTap:()=>openDetail({'word':query.text.trim()}))
         ]:tab==1?[
           const Card(child:ListTile(title:Text('小红书学习源'),subtitle:Text('已支持保存订阅；自动抓取等待平台授权。'))),
           ListTile(leading:const Icon(Icons.link),title:const Text('粘贴小红书分享链接'),onTap:importShare),
-          ...sources.map((r)=>Card(child:ListTile(leading:const Icon(Icons.person_outline),title:Text(r['name']),subtitle:Text(r['link']),onTap:busy?null:()=>importContent(originLink:r['link'].toString()),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()=>put(r['id'],{'deleted':true})))))
-        ] : tab==3 ? [if(due.isEmpty)const Center(child:Text('今天的复习已完成')),...due.take(10).map((r)=>card(r,reviewing:true))]:[if(filtered.isEmpty)const Center(child:Text('暂无学习卡片')),...filtered.map((r)=>card(r,reviewing:tab==2&&bookReview))]))
+          ...sources.map((r)=>ListTile(leading:const Icon(Icons.person_outline),title:Text(r['name']),subtitle:Text(r['link']),onTap:busy?null:()=>importContent(originLink:r['link'].toString()),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()=>put(r['id'],{'deleted':true})))),
+          ...cards.where((r)=>(r['origin']??'').toString().contains('http')).map((r)=>card(r))
+        ] : tab==3 ? [if(history.isEmpty)const Center(child:Text('暂无查询历史')),...history.map((r)=>card(r))]:[if(filtered.isEmpty)const Center(child:Text('暂无学习卡片')),...filtered.map((r)=>card(r,reviewing:tab==2&&bookReview))]))
       ]))),
       floatingActionButton:tab==3?null:FloatingActionButton.extended(onPressed:busy?null:tab==1?addSource:tab==2?()=>editBook():()=>importContent(),icon:const Icon(Icons.add),label:Text(tab==1?'添加博主':tab==2?'创建单词本':'导入内容')),
-      bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i){FocusManager.instance.primaryFocus?.unfocus();setState(()=>tab=i);if(i==0)lookupHome();},destinations:const [NavigationDestination(icon:Icon(Icons.explore_outlined),label:'查词'),NavigationDestination(icon:Icon(Icons.people_outline),label:'学习源'),NavigationDestination(icon:Icon(Icons.bookmark_border),label:'单词本'),NavigationDestination(icon:Icon(Icons.school_outlined),label:'复习')])
+      bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i){FocusManager.instance.primaryFocus?.unfocus();setState(()=>tab=i);if(i==0)lookupHome();},destinations:const [NavigationDestination(icon:Icon(Icons.explore_outlined),label:'查词'),NavigationDestination(icon:Icon(Icons.people_outline),label:'学习源'),NavigationDestination(icon:Icon(Icons.bookmark_border),label:'单词本'),NavigationDestination(icon:Icon(Icons.school_outlined),label:'历史')])
     );
   }
 }
@@ -406,5 +420,39 @@ class _TranslationPageState extends State<TranslationPage>{
     if(error.isNotEmpty)Text(error),
     TextField(controller:output,minLines:5,maxLines:20,decoration:const InputDecoration(labelText:'翻译与解析（可粘贴网页结果）',border:OutlineInputBorder())),
     TextButton(onPressed:()=>widget.onSave({'word':input.text,'meaning':output.text}),child:const Text('收藏语句'))
+  ]));
+}
+
+
+class WordDetail extends StatefulWidget {
+  final RowData entry;
+  final Map<String,String> sources;
+  final SaveEntry onSave;
+  final void Function(String) onTranslate;
+  final Future<void> Function(String) onLookup;
+  final Future<String> Function() onAI;
+  const WordDetail({super.key,required this.entry,required this.sources,required this.onSave,required this.onTranslate,required this.onLookup,required this.onAI});
+  @override State<WordDetail> createState()=>_WordDetailState();
+}
+class _WordDetailState extends State<WordDetail>{
+  String ai='';bool busy=false;
+  late RowData entry;
+  @override void initState(){super.initState();entry={...widget.entry};refresh();}
+  Future<void> refresh() async {try{final found=await DictionaryStore.instance.search(entry['word'].toString());final exact=found.where((r)=>r['word']==entry['word']&&(entry['reading']==null||r['reading']==entry['reading'])).toList();if(mounted&&exact.isNotEmpty)setState(()=>entry={...entry,...exact.first});}catch(_){}}
+  Widget selectable(String value)=>SelectableText(value,contextMenuBuilder:(c,state){
+    final s=state.textEditingValue.selection;final selected=s.isValid&&!s.isCollapsed?s.textInside(state.textEditingValue.text):'';
+    return AdaptiveTextSelectionToolbar.buttonItems(anchors:state.contextMenuAnchors,buttonItems:[...state.contextMenuButtonItems,if(selected.isNotEmpty)ContextMenuButtonItem(label:'查词',onPressed:(){ContextMenuController.removeAny();widget.onLookup(selected);}),if(selected.isNotEmpty)ContextMenuButtonItem(label:'翻译',onPressed:(){ContextMenuController.removeAny();widget.onTranslate(selected);})]);
+  });
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('词条详情'),actions:[IconButton(icon:const Icon(Icons.bookmark_add_outlined),onPressed:()=>widget.onSave(entry))]),body:ListView(padding:const EdgeInsets.all(20),children:[
+    Text(entry['word'].toString(),style:Theme.of(context).textTheme.headlineLarge),
+    selectable(entry['reading']?.toString()??''),
+    const Divider(),const Text('中文释义',style:TextStyle(fontWeight:FontWeight.bold)),
+    selectable(entry['meaning']?.toString()??'本地暂无释义，请使用网络词典'),
+    if(entry['origin']!=null)Text(entry['origin'].toString(),style:Theme.of(context).textTheme.bodySmall),
+    for(final field in {'pos':'词性','example':'例句','translation':'例句翻译','synonyms':'近义词','antonyms':'反义词','collocations':'常用搭配'}.entries)if((entry[field.key]??'').toString().isNotEmpty)...[const Divider(),Text(field.value,style:const TextStyle(fontWeight:FontWeight.bold)),selectable(entry[field.key].toString())],
+    const Divider(),const Text('网络词典',style:TextStyle(fontWeight:FontWeight.bold)),
+    for(final source in widget.sources.entries)ListTile(title:Text(source.key),trailing:const Icon(Icons.open_in_new),onTap:()async{final uri=Uri.parse(source.value.replaceAll('{word}',Uri.encodeComponent(entry['word'].toString())));await launchUrl(uri,mode:LaunchMode.externalApplication);}),
+    const Divider(),OutlinedButton(onPressed:busy?null:()async{setState(()=>busy=true);try{final value=await widget.onAI();if(mounted)setState(()=>ai=value);}catch(e){if(mounted)setState(()=>ai=e.toString());}finally{if(mounted)setState(()=>busy=false);}},child:const Text('AI 例句、近反义词及用法解析')),
+    if(busy)const LinearProgressIndicator(),if(ai.isNotEmpty)...[const Text('AI 生成内容，请核对'),selectable(ai)]
   ]));
 }
