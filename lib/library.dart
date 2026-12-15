@@ -64,6 +64,33 @@ class DictionaryStore {
     }
     return out;
   }
+  // Longest-match extraction from the bundled vocabulary; preserves original OCR separately.
+  Future<List<Entry>> extractWords(String text,{int limit=100}) async {
+    final db=await builtin();
+    final fragments=RegExp(r'[\u3040-\u30ff\u3400-\u9fff々ー]+').allMatches(text).map((m)=>m.group(0)!).take(120);
+    final phrases=<String>[];
+    for(final f in fragments){if(f.length>300){phrases.add(f.substring(0,300));}else{phrases.add(f);}}
+    final candidates=<String>{};
+    for(final phrase in phrases){for(int i=0;i<phrase.length&&candidates.length<12000;i++){for(int n=1;n<=14&&i+n<=phrase.length;n++){candidates.add(phrase.substring(i,i+n));}}}
+    final found=<String,Entry>{};
+    final all=candidates.toList();
+    for(int offset=0;offset<all.length;offset+=250){
+      final batch=all.skip(offset).take(250).toList();
+      final sql='SELECT f.form,e.word,e.reading,e.meaning,e.origin FROM forms f JOIN entries e ON e.rowid=f.entry_id WHERE f.form IN ('+List.filled(batch.length,'?').join(',')+') ORDER BY CASE WHEN f.form=e.word THEN 0 ELSE 1 END,e.rowid';
+      for(final r in await db.rawQuery(sql,batch)){final term=r['form'].toString();found.putIfAbsent(term,()=>Map<String,dynamic>.from(r)..remove('form'));}
+    }
+    final out=<Entry>[],seen=<String>{};
+    for(final phrase in phrases){
+      int i=0;
+      while(i<phrase.length&&out.length<limit){
+        Entry? match;int size=1;
+        for(int n=14;n>=1;n--){if(i+n<=phrase.length){final candidate=found[phrase.substring(i,i+n)];if(candidate!=null){match=candidate;size=n;break;}}}
+        if(match!=null&&seen.add(match['word'].toString()+'|'+match['reading'].toString()))out.add(match);
+        i+=size;
+      }
+    }
+    return out;
+  }
   Future<void> insert(String origin,List<Entry> entries) async {
     final db=await custom();
     await db.transaction((txn) async {
