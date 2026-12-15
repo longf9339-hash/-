@@ -462,10 +462,21 @@ class _NotebookState extends State<Notebook> {
       ListTile(title:const Text('退出方式'),onTap:(){Navigator.pop(c);exitSettings();}),
       DropdownButton<int>(value:widget.prefs.getInt('randomCount')??10,isExpanded:true,items:[for(final n in [5,10,20,30])DropdownMenuItem(value:n,child:Text('随机推荐 '+n.toString()+' 个'))],onChanged:(n)async{if(n!=null){await widget.prefs.setInt('randomCount',n);if(c.mounted)refresh((){});loadRandom();}}),
       ListTile(title:const Text('清空本地导入记录'),subtitle:const Text('保留已收藏的单词'),onTap:(){Navigator.pop(c);deleteImports(imports.toList());}),
-      ListTile(title:const Text('开源许可'),onTap:(){Navigator.pop(c);showLicensePage(context:context,applicationName:'KotobaNote',applicationVersion:'0.4.6');}),
+      ListTile(title:const Text('开源许可与词库来源'),onTap:(){Navigator.pop(c);Navigator.push(context,MaterialPageRoute(builder:(c)=>Scaffold(appBar:AppBar(title:const Text('开源许可')),body:FutureBuilder<String>(future:rootBundle.loadString('assets/OPEN_DATA_NOTICE.md'),builder:(c,s)=>ListView(padding:const EdgeInsets.all(16),children:[TextButton(onPressed:()=>showLicensePage(context:c,applicationName:'KotobaNote',applicationVersion:'0.4.6'),child:const Text('Flutter 及依赖许可')),SelectableText(s.data??'正在读取许可说明…')])))));}),
       ListTile(title:const Text('导出 JSON 备份'),subtitle:const Text('词汇、单词本、历史、识别文本；不含密钥和原始图片'),onTap:(){Navigator.pop(c);backup();}),
       ListTile(title:const Text('恢复 JSON 备份'),onTap:(){Navigator.pop(c);backup(restore:true);})
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('关闭'))])));
+  }
+  Future<void> studyStats() async{
+    final now=DateTime.now(), saved=cards.where((r)=>memberships(r).isNotEmpty).toList();
+    final today=DateTime(now.year,now.month,now.day).millisecondsSinceEpoch;
+    await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('学习统计'),content:Column(mainAxisSize:MainAxisSize.min,children:[
+      ListTile(title:const Text('已收藏'),trailing:Text(saved.length.toString())),
+      ListTile(title:const Text('今日新增'),trailing:Text(saved.where((r)=>(r['collectedAt']??0)>=today).length.toString())),
+      ListTile(title:const Text('待复习'),trailing:Text(saved.where((r)=>(r['due']??0)<=now.millisecondsSinceEpoch).length.toString())),
+      ListTile(title:const Text('今日已复习的词汇'),trailing:Text(saved.where((r)=>(r['lastReviewed']??0)>=today).length.toString())),
+      ListTile(title:const Text('OCR 导入记录'),trailing:Text(imports.length.toString()))
+    ]),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('关闭'))]));
   }
   Future<void> studyReview() async{
     final now=DateTime.now().millisecondsSinceEpoch;
@@ -520,6 +531,7 @@ class _NotebookState extends State<Notebook> {
         if(v=='exitmode')exitSettings();
         if(v=='localsettings')localSettings();
         if(v=='studyreview')studyReview();
+        if(v=='studystats')studyStats();
         if(v=='ai')configureAI();
         if(v=='syncsettings')configure();
         if(v=='syncnow')sync();
@@ -527,6 +539,7 @@ class _NotebookState extends State<Notebook> {
         if(v=='dictionary')Navigator.push(context,MaterialPageRoute(builder:(_)=>DictionaryPage(onSave:saveFromDictionary)));
         if(v=='books')Navigator.push(context,MaterialPageRoute(builder:(_)=>BooksPage(onSave:saveFromDictionary)));
       },itemBuilder:(_)=>const [
+        PopupMenuItem(value:'studystats',child:ListTile(leading:Icon(Icons.bar_chart),title:Text('学习统计'))),
         PopupMenuItem(value:'studyreview',child:ListTile(leading:Icon(Icons.school_outlined),title:Text('FSRS 智能复习'))),
         PopupMenuItem(value:'localsettings',child:ListTile(leading:Icon(Icons.settings),title:Text('软件设置'))),
         PopupMenuItem(value:'exitmode',child:ListTile(leading:Icon(Icons.logout),title:Text('退出方式'))),
@@ -669,6 +682,7 @@ class _WordDetailState extends State<WordDetail>{
     selectable(entry['meaning']?.toString()??'本地暂无释义，请使用网络词典'),
     if(entry['origin']!=null)Text(entry['origin'].toString(),style:Theme.of(context).textTheme.bodySmall),
     for(final field in {'pos':'词性','example':'例句','translation':'例句翻译','synonyms':'近义词','antonyms':'反义词','collocations':'常用搭配'}.entries)if((entry[field.key]??'').toString().isNotEmpty)...[const Divider(),Text(field.value,style:const TextStyle(fontWeight:FontWeight.bold)),selectable(entry[field.key].toString())],
+    if(conjugations(entry).isNotEmpty)ExpansionTile(title:const Text('动词及形容词活用（规则生成）'),children:[for(final form in conjugations(entry).entries)ListTile(title:Text(form.key),subtitle:selectable(form.value))]),
     for(final section in enrichment.entries)ExpansionTile(title:Text(section.key),children:[for(final r in section.value)Padding(padding:const EdgeInsets.all(12),child:selectable(r.entries.where((e)=>e.value!=null&&!e.key.endsWith('_id')&&e.key!='id'&&e.key!='locale').map((e)=>e.key+': '+e.value.toString()).join('\n')))]),
     const Divider(),const Text('网络词典',style:TextStyle(fontWeight:FontWeight.bold)),
     ListTile(title:const Text('维基词典 · 在线释义预览'),subtitle:const Text('按需获取日语原文（CC BY-SA）'),trailing:const Icon(Icons.download_outlined),onTap:loadWiki),
