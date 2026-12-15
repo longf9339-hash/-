@@ -1,0 +1,14 @@
+name: kotoba_note
+description: Personal Japanese learning notebook.
+publish_to: 'none'
+version: 0.2.0+2
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_preferences: ^2.3.3
+  http: ^1.2.2
+  image_picker: ^1.1.2
+flutter:
+  uses-material-design: true

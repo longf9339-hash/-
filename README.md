@@ -15,7 +15,7 @@ python bootstrap.py
 flutter pub get
 flutter run
 ```
-苹果编译需要 macOS/Xcode；GitHub Actions 配置同时构建 APK 和未签名 iOS .app 压缩包。未签名包无法直接安装，需要签名。
+苹果编译需要 macOS/Xcode；GitHub Actions 配置同时构建 APK 和未签名 iOS IPA 安装包。未签名包无法直接安装，需要签名。
 
 ## OCR + 免费本地 AI 后端
 1. 安装 [Ollama](https://ollama.com/download) 并运行 `ollama pull qwen2.5:7b`。模型运行需要内存和算力；没有按 token 计费，但主机、电力、托管不一定免费。Ollama 应只监听本地。

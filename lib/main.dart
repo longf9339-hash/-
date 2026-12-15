@@ -1,0 +1,143 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:image_picker/image_picker.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final prefs = await SharedPreferences.getInstance();
+  runApp(MaterialApp(debugShowCheckedModeBanner: false, title: 'KotobaNote', theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff245ab8)), useMaterial3: true), home: Notebook(prefs: prefs)));
+}
+typedef RowData = Map<String, dynamic>;
+class Notebook extends StatefulWidget {
+  final SharedPreferences prefs;
+  const Notebook({super.key, required this.prefs});
+  @override State<Notebook> createState() => _NotebookState();
+}
+class _NotebookState extends State<Notebook> {
+  final query = TextEditingController();
+  Map<String, RowData> rows = {};
+  String server = '', token = '';
+  int tab = 0;
+  bool syncing = false, busy = false;
+  String status = '本地模式';
+  Timer? timer;
+  @override void initState() {
+    super.initState();
+    server = widget.prefs.getString('server') ?? '';
+    token = widget.prefs.getString('token') ?? '';
+    final saved = widget.prefs.getString('records');
+    if (saved != null) {
+      rows = (jsonDecode(saved) as Map).map((k,v) => MapEntry(k.toString(), Map<String,dynamic>.from(v as Map)));
+    } else {
+      for (final item in [
+        {'word':'肩透かし','reading':'かたすかし','meaning':'期待落空；扑空','example':'期待していたのに、肩透かしを食らった。','translation':'本来很期待，结果却落空了。'},
+        {'word':'切羽詰まる','reading':'せっぱつまる','meaning':'迫在眉睫；走投无路','example':'締め切りが近づいて、切羽詰まっている。','translation':'截止日期临近，已经十分紧迫。'},
+        {'word':'跡形もない','reading':'あとかたもない','meaning':'消失得无影无踪','example':'雪は跡形もなく消えた。','translation':'雪消失得无影无踪。'},
+      ]) { final id = 'demo:'+item['word']!; rows[id] = {'id':id,'kind':'card','updated':1,'demo':true,'stage':0,'due':0,'favorite':false,...item}; }
+      unawaited(save());
+    }
+    timer = Timer.periodic(const Duration(minutes: 5), (_) => sync(quiet:true));
+    if (server.isNotEmpty && token.isNotEmpty) unawaited(sync(quiet:true));
+  }
+  @override void dispose(){ timer?.cancel(); query.dispose(); super.dispose(); }
+  Future<void> save() async { await widget.prefs.setString('records',jsonEncode(rows)); }
+  void notify(String message) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))); }
+  String idFor(String kind, String name) => kind+':'+name.trim();
+  void put(String id, RowData data) {
+    final old = rows[id];
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final previous = (old?['updated'] as int?) ?? 0;
+    setState(() {rows[id] = {...?old,...data,'id':id,'updated':now>previous?now:previous+1};});
+    unawaited(save());
+  }
+  Iterable<RowData> get cards => rows.values.where((r)=>r['kind']=='card' && r['deleted']!=true);
+  Iterable<RowData> get sources => rows.values.where((r)=>r['kind']=='source' && r['deleted']!=true);
+  bool get connected => server.isNotEmpty && token.isNotEmpty;
+  Future<dynamic> api(String path, RowData payload) async {
+    if (!connected) throw Exception('请先配置云端地址和同步密钥');
+    final res = await http.post(Uri.parse(server.replaceFirst(RegExp(r"/+$"), "")+path),headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:jsonEncode(payload)).timeout(const Duration(seconds:210));
+    if(res.statusCode!=200) throw Exception('服务返回 '+res.statusCode.toString());
+    return jsonDecode(res.body);
+  }
+  Future<void> sync({bool quiet=false}) async {
+    if (!connected || syncing) {if(!quiet && !connected) notify('请先配置云端'); return;}
+    if(!mounted)return;
+    setState(()=>syncing=true);
+    try {
+      final remote = await api('/sync',{'records':rows.values.toList()});
+      if(!mounted)return;
+      setState(() { for(final item in remote['records'] as List){final r=Map<String,dynamic>.from(item as Map);final old=rows[r['id']];if(old==null || (r['updated'] as num)>=(old['updated'] as num)) rows[r['id']]=r;} status='已同步 '+TimeOfDay.now().format(context); });
+      await save();
+    } catch(e) {if(mounted) setState(()=>status='同步失败'); if(!quiet)notify(e.toString());}
+    finally {if(mounted)setState(()=>syncing=false);}
+  }
+  Future<void> configure() async {
+    final a=TextEditingController(text:server), b=TextEditingController(text:token);
+    final result=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('双端同步'),content:Column(mainAxisSize:MainAxisSize.min,children:[const Text('两台手机使用相同 HTTPS 地址和私密同步密钥。请勿分享密钥。'),TextField(controller:a,decoration:const InputDecoration(labelText:'服务地址',hintText:'https://example.com')),TextField(controller:b,obscureText:true,decoration:const InputDecoration(labelText:'同步密钥'))]),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('保存'))]));
+    if(result==true && mounted){final uri=Uri.tryParse(a.text.trim()); if(a.text.trim().isNotEmpty && (uri==null || uri.scheme!='https' || uri.host.isEmpty)){notify('请输入 HTTPS 服务地址');}else if(b.text.trim().isNotEmpty && b.text.trim().length<32){notify('密钥至少 32 字符');}else{setState((){server=a.text.trim();token=b.text.trim();status=connected?'尚未同步':'本地模式';});await widget.prefs.setString('server',server);await widget.prefs.setString('token',token);await sync();}}
+    a.dispose();b.dispose();
+  }
+  Future<void> addSource() async {
+    final name=TextEditingController(), link=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('添加学习来源'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:name,decoration:const InputDecoration(labelText:'博主昵称')),TextField(controller:link,decoration:const InputDecoration(labelText:'小红书主页 HTTPS 链接')),const SizedBox(height:8),const Text('原型仅保存订阅，平台自动获取尚未接通。')]),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('添加'))]));
+    if(ok==true && mounted){final uri=Uri.tryParse(link.text.trim());final host=uri?.host.toLowerCase()??'';if(name.text.trim().isEmpty || uri?.scheme!='https' || !(host=='xiaohongshu.com'||host.endsWith('.xiaohongshu.com')||host=='xhslink.com'||host.endsWith('.xhslink.com'))){notify('请填写昵称与有效小红书链接');}else{put(idFor('source',link.text),{'kind':'source','name':name.text.trim(),'link':link.text.trim(),'deleted':false});}}
+    name.dispose();link.dispose();
+  }
+  void addCard(RowData fields) {final word=(fields['word']??'').toString().trim();if(word.isEmpty)return;final reading=(fields['reading']??'').toString().trim();final id=idFor('card',word+'|'+reading);put(id,{'kind':'card','stage':0,'due':0,'favorite':false,...?rows[id],...fields,'word':word,'deleted':false,'demo':false});}
+  Future<void> importContent() async {
+    final input=TextEditingController(), source=TextEditingController();
+    bool ai=false, vertical=false, readingImages=false;
+    final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,setDialog)=>AlertDialog(title:const Text('导入学习内容'),content:SizedBox(width:440,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      TextField(controller:source,decoration:const InputDecoration(labelText:'原文链接或出处（可选）')),
+      TextField(controller:input,minLines:3,maxLines:7,decoration:const InputDecoration(labelText:'日语内容',hintText:'单词 | 假名 | 中文 | 日语例句 | 例句翻译')),
+      CheckboxListTile(value:vertical,onChanged:readingImages?null:(v)=>setDialog(()=>vertical=v??false),title:const Text('竖排日文识别')),
+      TextButton.icon(onPressed:readingImages?null:()async{setDialog(()=>readingImages=true);try{final picked=await ImagePicker().pickMultiImage(maxWidth:1800);if(picked.isEmpty)return;final recognized=<String>[];for(final photo in picked.take(10)){final bytes=await photo.readAsBytes();if(bytes.length>8*1024*1024)throw Exception('图片过大');final result=await api('/ocr',{'image':base64Encode(bytes),'vertical':vertical});recognized.add(result['text'].toString());}if(c.mounted){input.text=[input.text,...recognized].where((v)=>v.trim().isNotEmpty).join('\n');setDialog(()=>ai=true);}}catch(e){notify(e.toString());}finally{if(c.mounted)setDialog(()=>readingImages=false);}},icon:const Icon(Icons.image_outlined),label:Text(readingImages?'正在识别…':'选择多张图片识别（最多10张）')),
+      CheckboxListTile(value:ai,onChanged:(v)=>setDialog(()=>ai=v??false),title:const Text('AI 提取和原创例句（需云端）'),controlAffinity:ListTileControlAffinity.leading)
+    ]))),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),FilledButton(onPressed:readingImages?null:()=>Navigator.pop(c,true),child:const Text('生成卡片'))])));
+    final text=input.text.trim(), origin=source.text.trim();input.dispose();source.dispose();if(ok!=true||text.isEmpty||!mounted)return;
+    setState(()=>busy=true);
+    try {if(ai){final result=await api('/analyze',{'text':text});if(!mounted)return;for(final item in result['cards'] as List){addCard({...Map<String,dynamic>.from(item as Map),'origin':origin});}}else{for(final line in text.split('\n')){final parts=line.split('|').map((s)=>s.trim()).toList();if(parts.first.isEmpty)continue;String at(int n)=>n<parts.length?parts[n]:'';addCard({'word':at(0),'reading':at(1),'meaning':at(2),'example':at(3),'translation':at(4),'origin':origin});}}notify('已导入，请核对识别与释义');}catch(e){notify(e.toString());}finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> makeExamples(RowData r) async {
+    if(!connected){notify('请先设置 AI 服务地址和同步密钥');return;}
+    final scenario=await showDialog<String>(context:context,builder:(c)=>SimpleDialog(title:const Text('选择造句场景'),children:['日常会话','职场','医院','朋友聊天'].map((v)=>SimpleDialogOption(onPressed:()=>Navigator.pop(c,v),child:Text(v))).toList()));
+    if(scenario==null||!mounted)return;
+    setState(()=>busy=true);
+    try{final result=await api('/examples',{'word':r['word'],'meaning':r['meaning']??'','scenario':scenario});if(!mounted)return;final list=(result['examples'] as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();if(list.isEmpty){notify('未生成有效例句');return;}put(r['id'],{'extraExamples':list});notify('已生成 AI 例句，请核对');}catch(e){notify(e.toString());}finally{if(mounted)setState(()=>busy=false);}
+  }
+  void review(RowData r,bool known){final stage=known?((r['stage']??0) as int)+1:0;final days=[0,1,3,7,14,30];put(r['id'],{'stage':stage>5?5:stage,'due':DateTime.now().add(Duration(days:days[stage>5?5:stage])).millisecondsSinceEpoch});notify(known?'已安排下次复习':'已加入待复习');}
+  Widget card(RowData r,{bool reviewing=false})=>Card(
+    margin:const EdgeInsets.symmetric(vertical:7),
+    child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(children:[Expanded(child:Text(r['word']??'',style:Theme.of(context).textTheme.headlineSmall)),IconButton(onPressed:()=>put(r['id'],{'favorite':r['favorite']!=true}),icon:Icon(r['favorite']==true?Icons.bookmark:Icons.bookmark_border)),PopupMenuButton<String>(onSelected:(v){if(v=='delete')put(r['id'],{'deleted':true});},itemBuilder:(_)=>[const PopupMenuItem(value:'delete',child:Text('删除卡片'))])]),
+      Text(r['reading']??'',style:TextStyle(color:Theme.of(context).colorScheme.primary)),
+      if(reviewing) ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('点击查看释义'),children:[Text(r['meaning']??''),Text(r['example']??''),Text(r['translation']??'')]) else ...[const SizedBox(height:8),Text(r['meaning']??''),if((r['example']??'')!='')...[const Divider(),Text(r['example']),Text(r['translation']??'')]],
+      if(!reviewing)...[for(final ex in (r['extraExamples'] as List? ?? [])) Padding(padding:const EdgeInsets.only(top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(ex['example']??''),Text(ex['translation']??'')])),TextButton.icon(onPressed:busy?null:()=>makeExamples(r),icon:const Icon(Icons.auto_awesome),label:const Text('AI 场景造句'))],
+      if(r['demo']==true)const Text('示例内容',style:TextStyle(fontSize:12,color:Colors.grey)),
+      if((r['origin']??'')!='')Text('出处：'+r['origin'].toString(),style:const TextStyle(fontSize:12)),
+      if(reviewing)Row(children:[Expanded(child:OutlinedButton(onPressed:()=>review(r,false),child:const Text('没记住'))),const SizedBox(width:8),Expanded(child:FilledButton(onPressed:()=>review(r,true),child:const Text('记住了')))])
+    ])));
+  @override Widget build(BuildContext context){
+    final now=DateTime.now().millisecondsSinceEpoch;
+    final due=cards.where((r)=>(r['due']??0)<=now).toList();
+    final q=query.text.trim().toLowerCase();
+    final filtered=cards.where((r)=> (tab!=2||r['favorite']==true) && [r['word'],r['reading'],r['meaning']].any((s)=>s.toString().toLowerCase().contains(q))).toList();
+    return Scaffold(
+      appBar:AppBar(title:Text(['ことば発見','我的学习源','单词本','今日复习'][tab]),actions:[IconButton(tooltip:'同步设置',onPressed:configure,icon:const Icon(Icons.cloud_outlined)),IconButton(tooltip:'立即同步',onPressed:syncing?null:()=>sync(),icon:const Icon(Icons.sync))]),
+      body:SafeArea(child:Column(children:[
+        if(syncing||busy)const LinearProgressIndicator(),
+        Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:4),child:Row(children:[Text(status,style:Theme.of(context).textTheme.bodySmall),const Spacer(),Text('待复习 '+due.length.toString(),style:Theme.of(context).textTheme.bodySmall)])),
+        if(tab==0||tab==2)Padding(padding:const EdgeInsets.all(12),child:TextField(controller:query,onChanged:(_)=>setState((){}),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:'搜索日语、假名或中文',border:OutlineInputBorder(borderRadius:BorderRadius.circular(16))))),
+        Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(16,4,16,90),children:tab==1?[
+          const Card(child:ListTile(title:Text('小红书学习源'),subtitle:Text('已支持保存订阅；自动抓取等待平台授权。'))),
+          ...sources.map((r)=>Card(child:ListTile(leading:const Icon(Icons.person_outline),title:Text(r['name']),subtitle:Text(r['link']),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()=>put(r['id'],{'deleted':true})))))
+        ] : tab==3 ? [if(due.isEmpty)const Center(child:Text('今天的复习已完成')),...due.take(10).map((r)=>card(r,reviewing:true))]:[if(filtered.isEmpty)const Center(child:Text('暂无学习卡片')),...filtered.map((r)=>card(r))]))
+      ])),
+      floatingActionButton:tab==3?null:FloatingActionButton.extended(onPressed:busy?null:tab==1?addSource:importContent,icon:const Icon(Icons.add),label:Text(tab==1?'添加博主':'导入内容')),
+      bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),destinations:const [NavigationDestination(icon:Icon(Icons.explore_outlined),label:'发现'),NavigationDestination(icon:Icon(Icons.people_outline),label:'学习源'),NavigationDestination(icon:Icon(Icons.bookmark_border),label:'单词本'),NavigationDestination(icon:Icon(Icons.school_outlined),label:'复习')])
+    );
+  }
+}
