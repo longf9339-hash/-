@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:kana_kit/kana_kit.dart';
 import 'package:html/parser.dart' as html;
 
 /// Presentation only: keep the original dictionary values for lookup and
@@ -78,3 +79,17 @@ String detailSection(String section,Map<String,Object?> row){
  }
  return pieces.join('\n\n');
 }
+
+List<String> distinctReadings(dynamic raw,{String word=''}){
+ final values=<String>[],seen=<String>{};
+ final kana=const KanaKit();
+ final katakana=RegExp(r'^[\u30a1-\u30faー・]+$').hasMatch(word);
+ for(final item in cleanDictionaryText(raw).split(RegExp(r'[/／、,，;；\n]+'))){
+   final value=item.trim();
+   if(!RegExp(r'^[\u3041-\u309f\u30a1-\u30faー・\s]+$').hasMatch(value))continue;
+   final normalized=kana.toHiragana(value);
+   if(seen.add(normalized))values.add(katakana?kana.toKatakana(normalized):normalized);
+ }
+ return values;
+}
+String preferredReading(dynamic raw,{String word=''})=>distinctReadings(raw,word:word).firstOrNull??'';
