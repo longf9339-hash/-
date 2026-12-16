@@ -1,56 +1,95 @@
-# KotobaNote / ことばノート · 0.3.0
-安卓和 iOS 共用 Flutter 源码，蓝色 Material 3。个人使用原型，非正式生产服务。
+# KotobaNote / ことばノート
 
-## 功能
-- 发现、学习源、单词本、复习：本地保存，添加/删除博主、收藏、搜索、手动导入、间隔复习。
-- 中日文图片识别：一次选择最多十张图片，支持横排/竖排模式；通过自有 HTTPS 后端调用开源 Tesseract。OCR 结果可以修改后再生成学习卡片。
-- AI：默认使用本地 Ollama + Qwen2.5 7B，提取日语词汇、假名、中文释义、原创例句；可在卡片上选择日常、职场、医院、朋友聊天，生成三条例句及翻译。可切换为 OpenAI API（单独计费）。不内置密钥，不通过 ChatGPT 网页绕过收费。
-- 同步：两端输入相同 HTTPS 地址和个人密钥；前台每五分钟或手动同步，SQLite 最后修改时间合并、删除墓碑。没有正式多用户登录；设备时钟差异或同时修改同一记录可能覆盖。密钥保存在本机偏好设置，仅用于个人测试。
-- 小红书学习源：目前仅订阅保存和合法手动导入；未取得自动抓取授权，不提供虚假同步结果。只有获得合规数据访问方式后才能实现自动拉取及后台通知。
+**日语学习 · 中日离线辞书 · Android / iOS**
 
-## Windows 运行与云编译
-安装 Flutter、Python 3.10+、Android SDK，项目根目录执行：
-```
+当前版本：**v0.5.0+25**（2026-12-16）
+
+[![Build mobile prototype](https://github.com/longf9339-hash/-/actions/workflows/build.yml/badge.svg)](https://github.com/longf9339-hash/-/actions/workflows/build.yml)
+
+面向日常生活、JLPT 备考与日本职场的个人日语学习工具。蓝色 Material 3 界面，支持深色模式、离线查词和本地学习记录。
+
+## 下载与安装
+
+最近一次已验证成功的构建：[v0.5.0+25 · GitHub Actions #49671138883](https://github.com/longf9339-hash/-/actions/runs/49671138883)。
+
+| 平台 | 安装包 | 安装方式 |
+| --- | --- | --- |
+| Android | [KotobaNote-APK](https://github.com/longf9339-hash/-/actions/runs/49671138883/artifacts/16941462088) | 解压后安装 APK；使用固定发布签名，保留原有应用标识 |
+| iOS | [KotobaNote-iOS-unsigned](https://github.com/longf9339-hash/-/actions/runs/49671138883/artifacts/16941973781) | 未签名 IPA，需使用兼容的签名或安装方式 |
+
+GitHub Artifacts 下载可能需要登录，且有保留期限。若上述构建产物过期，请前往 [Actions](https://github.com/longf9339-hash/-/actions) 查找最新成功构建。不要卸载旧版再升级，以免丢失本地记录；建议先在软件设置导出 JSON 备份。
+
+## 功能概览
+
+| 模块 | 内容 |
+| --- | --- |
+| 离线辞书 | 日语、假名、中文及罗马字查询；Tomoshi 中日词库、词条清理、释义编号、读音去重、来源显示 |
+| 词条学习 | 东京式音调参考、动词形容词活用、例句高亮、逐词查词、原形识别、部分词汇近义辨析和口语标注 |
+| 词汇专题 | N1–N5 本地参考词汇，旧版1–4级在线资料，医疗护理日语 |
+| 单词本 | 自定义分类、收藏、侧滑操作、批量管理、FSRS 间隔复习、学习热力图 |
+| 阅读 | 本地 EPUB、剪贴板快速查词、图片 OCR、离线句子分析及振假名、SRT/VTT/TXT 字幕导入 |
+| 语音 | 系统日语朗读、语速调节、跟读语音识别与文本匹配参考 |
+| 扩展 | Yomitan 文本词典导入、Anki TSV 导入/导出、NHK 简明日语新闻入口 |
+| AI | ChatGPT / DeepSeek 网页入口及可配置的 AI 接口；需用户自行配置相关服务 |
+| 数据 | 本地保存，JSON 备份恢复，可选自建 HTTPS 同步服务 |
+
+## JLPT 补充资料
+
+保留本地 N1–N5 参考词汇，同时提供以下原网页。旧等级不等同于现代 JLPT 官方词汇表，N3 使用过渡参考资料，不直接改变本地词条等级。
+
+| 现行等级 | 旧版参考 |
+| --- | --- |
+| N1 | [旧1级](https://www7a.biglobe.ne.jp/nifongo/data/noryoku_1.html) |
+| N2 | [旧2级](https://www7a.biglobe.ne.jp/nifongo/data/noryoku_2.html) |
+| N3 | 旧2级、旧3级（过渡参考） |
+| N4 | [旧3级](https://www7a.biglobe.ne.jp/nifongo/data/noryoku_3.html) |
+| N5 | [旧4级](https://www7a.biglobe.ne.jp/nifongo/data/noryoku_4.html) |
+
+在线资料保留原网页的汉字、假名、音调和繁体中文释义。支持选词后查本地辞书、在词条详情中尝试定位原表。未确认再分发授权，不将完整网页数据打包到应用中。页面内完全相同的行尝试自动隐藏；不同网页之间尚未进行统一词条合并。
+
+## 版本更新
+
+完整记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+- **v0.5.0+25**：修复旧版 JLPT 词条详情跳转的括号语法错误；Android 与 iOS 构建成功。
+- **v0.5.0+24**：搜索和 JLPT 列表重复词条合并显示，保留不同读音及不同释义；原始资料和用户收藏不删除。
+- **v0.5.0+22–23**：加入旧1–4级在线参考资料，按 N1–N5 对应关系提供补充入口及词条定位。
+- **v0.5.0+21**：沉浸学习、逐词查词、字幕、护理日语、跟读、Anki TSV、学习热力图，增加安装包体积报告及回归测试。
+- **v0.4.9**：重新设计主题、每日一词、学习卡片、词条详情与单词本侧滑操作。
+- **v0.4.8**：清理辞书编码、假名去重、音调参考、Yomitan 导入及学习源整理。
+
+## 轻量化与隐私
+
+优先复用 SQLite、Kuromoji、FSRS 和系统语音服务，不内置大型 AI、额外分词模型或语音模型。翻译语言包可按需下载。在线词表及新闻无需打包。构建产物附有安装包大小分析报告（android-size.txt / ios-size.txt）；实际大小以报告为准。
+
+系统跟读识别可能联网，主动点击后才请求麦克风权限，不保存录音；文本匹配并非音素级发音评分。AI 请求及在线网页可能发送用户选择的内容至对应服务，请勿导入患者可识别信息或其他敏感资料。护理专区仅用于语言学习，不代替临床指示。
+
+## 开发与构建
+
+Windows：安装 Flutter、Python 3.10+、Android SDK 及 JDK 21。在项目根目录运行：
+
+```bash
 python bootstrap.py
+python tools/build_dictionary.py
+python tools/prepare_morphology.py
+python tools/prepare_learning_data.py
+python tools/prepare_examples.py
 flutter pub get
 flutter run
 ```
-苹果编译需要 macOS/Xcode；GitHub Actions 配置同时构建 APK 和未签名 iOS IPA 安装包。未签名包无法直接安装，需要签名。
 
-## OCR + 免费本地 AI 后端
-1. 安装 [Ollama](https://ollama.com/download) 并运行 `ollama pull qwen2.5:7b`。模型运行需要内存和算力；没有按 token 计费，但主机、电力、托管不一定免费。Ollama 应只监听本地。
-2. 安装 Tesseract 及语言包 `jpn`, `jpn_vert`, `chi_sim`, `chi_sim_vert`, `eng`，确保 `tesseract` 在 PATH。Debian/Ubuntu 可用：
-```
-sudo apt install tesseract-ocr tesseract-ocr-jpn tesseract-ocr-jpn-vert tesseract-ocr-chi-sim tesseract-ocr-chi-sim-vert tesseract-ocr-eng
-```
-3. Windows PowerShell 中设置一个随机的个人同步密钥，并启动服务：
-```powershell
-$env:KOTOBA_TOKEN = (python -c "import secrets; print(secrets.token_urlsafe(48))")
-$env:KOTOBA_TOKEN
-python backend/server.py
-```
-保存好密钥，下次启动使用相同密钥。Linux/macOS 使用 `export KOTOBA_TOKEN=...`。默认监听 127.0.0.1:8080。为手机配置可信 HTTPS 反向代理，限制请求频率及访问；不要直接暴露 Python 或 Ollama 端口。模型慢时代理超时应适当延长。服务可配置 `KOTOBA_DB`、`PORT`、`OLLAMA_URL`、`OLLAMA_MODEL`。保持数据库备份。
-4. 手机云朵按钮输入 HTTPS 地址与同步密钥；从发现页导入图片并检查 OCR，勾选 AI 提取，生成卡片。卡片上的 AI 场景造句可继续生成例句。仅导入自己有权处理的内容。
+iOS 需要 macOS/Xcode。GitHub Actions 使用 Flutter stable 分别构建 Android APK 和未签名 IPA，运行后端测试、Flutter analyze 和辞书回归测试。Android 固定发布证书通过 SHA-256 核验；不要替换现有签名密钥。不要提交密钥或个人数据库。
 
-切换 OpenAI：服务端设置 `AI_PROVIDER=openai`、`OPENAI_API_KEY`、`OPENAI_MODEL`（支持 JSON mode 的模型）。API 密钥不应进入手机或 Git 仓库。此时文本会发给 OpenAI，API 费用与 ChatGPT 订阅独立。默认 Ollama 模式无需 OpenAI 密钥。
+自建同步/OCR 后端及旧版操作说明见 [历史开发说明](docs/legacy-setup.md)，旧版功能描述仅供参考，以当前源码为准。
 
-Dockerfile 可构建 OCR 服务容器；容器运行时需设置 `KOTOBA_BIND=0.0.0.0`、映射到主机回环地址、配置可达的私有 Ollama 地址与持久化数据库，另配 HTTPS 代理。
+## 开源来源与许可
 
-## 构建
-Actions → Build mobile prototype → Run workflow；下载 Artifacts。请勿将个人密钥、数据库提交到公开仓库。
+- [Tomoshi 中日词库](https://github.com/tomoshi-app/tomoshi-dict-data) / EDRDG，CC BY-SA 4.0；转换脚本及上游声明见仓库工具和构建生成的 OPEN_DATA_NOTICE.md。
+- JMdict / Tatoeba 例句索引及关联译文，按上游声明和 CC BY 2.0 FR 等适用许可注明来源。
+- Kanjium 音调参考，CC BY-SA 4.0。
+- Kuromoji / IPADIC、FSRS、Yomitan 导入格式、Flutter Slidable、Flutter Staggered Grid View 等依赖及学习数据见应用内开源许可和各自上游项目。
+- 在线旧版能力试验资料来自原网站，保留来源并通过原页面访问，不声明其为本项目原创或现行官方清单。
 
-## 验证范围
-`python -m unittest discover -s backend -v`：四项后端单元测试（同步合并、Ollama 响应解析、例句解析、输入校验）；AI 测试使用模拟响应。交付环境已实际用 Tesseract 成功识别一张合成中日文图片，尚未测复杂真实截图和竖排质量。未安装 Flutter/Ollama，未编译或运行手机端、未实测 AI 模型、未部署 HTTPS 服务或验证双端联网。不要把源码当成已上线的应用。
+## 当前限制
 
-## 直接 Gemini 接口（个人测试）
-右上角 AI 图标 → 输入自己的 Gemini API Key 和账号支持的模型名称 → 保存并测试。可在 https://aistudio.google.com/apikey 创建密钥。密钥仅保留在当前进程内，重启后需重新输入，不提交到 GitHub。图片和文本会发送至 Google，请勿上传敏感资料。免费额度及模型权限由 Google 决定，不能保证永久免费。正式分发应通过自己的安全后端代理。此模式无需自建后端即可使用 AI 识图、释义与造句；跨设备同步仍需部署原有后端，小红书自动获取仍未接通。安卓构建使用 JDK 21 修正第三方插件 Lint 对 Java 21 List.removeLast 的依赖，保留 Lint 检查。尚需实际构建及真实 API 密钥测试。
-
-## 国内 AI 接口（0.2.2）
-右上角 AI 设置可选豆包（火山方舟）、DeepSeek、Gemini。填写自己的 API Key 及模型/接入点 ID 后测试。豆包使用 https://ark.cn-beijing.volces.com/api/v3/chat/completions ，请在 https://console.volcengine.com/ark/region:cn-beijing/overview 开通具有图片理解能力的模型，建议开启安心体验模式。DeepSeek 使用 https://api.deepseek.com/chat/completions ，推荐 deepseek-flash（支持图像），官方按量计费，密钥在 https://platform.deepseek.com/ 。三者均可用于文字提取、释义、例句；图片需所选模型支持，国内接口目前使用 JPG/PNG/WebP。密钥不持久化、不上传仓库、不跨端同步；免费额度和可用性取决于服务商，不自动跨服务商回退，防止意外费用或数据传输。连接测试仅验证文字，实际 OCR 与 API 调用尚待用户凭据实测。小红书自动同步仍待授权，双端同步仍需自有后端。
-
-## 0.3.0 辞书和本地 EPUB
-构建前运行 `python3 tools/build_dictionary.py`（Windows: `python tools/build_dictionary.py`），生成 SQLite 中日离线词库，目前内置 60 条原创日中常用词，不再打包英文 JMdict。日中扩展可自行导入 UTF-8 JSON（`{"日語":"中文释义"}` 或 `[{"word":"日語","reading":"にほんご","meaning":"日语"}]`）、TSV（单词、假名、释义）或手动新增。词库按文件名称分组，可删自建词库；不支持 MDX/MDD。在线查询按钮打开浏览器的搜索结果，不抓取收费辞书。书架可导入无 DRM 的 EPUB，文件解析为本地章节文本，不联网，保存章节和字体大小，选择文字后查词并收藏。首版不还原原始 CSS、插图、竖排、ruby 注音或复杂版式；不支持 DRM。书籍和词库仅本机保存，不上传服务器；收藏进入已有同步机制。新功能尚未手机实测。
-
-
-## Tomoshi 中日词库
-数据来源：Tomoshi (Y1Z) / EDRDG，https://github.com/tomoshi-app/tomoshi-dict-data/releases/tag/v2026-11-16 。许可 CC BY-SA 4.0：https://creativecommons.org/licenses/by-sa/4.0/ 。上游声明：https://github.com/tomoshi-app/tomoshi-dict-data/blob/main/NOTICE.md 。本项目提取简体中文释义及日语词形，转换为 SQLite 查询结构，衍生词库同许可；不含英文词库、专有例句或重音数据。源转换脚本见 tools/build_dictionary.py。网页版翻译使用外部浏览器及手动复制粘贴；API 翻译需要配置密钥。
+完整 APKG、桌面小组件、全词库近义辨析、音素级发音评估、自动下载 YouTube 字幕与完整词汇知识图谱尚未完成。最新版已通过云端构建；手机端全部交互、语音服务及在线页面定位仍需实际设备验证。
