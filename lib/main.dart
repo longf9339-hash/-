@@ -7,6 +7,7 @@ import 'local_features.dart';
 import 'learning_tools.dart';
 import 'morphology.dart';
 import 'study_extras.dart';
+import 'legacy_study.dart';
 import 'dictionary_display.dart';
 import 'example_section.dart';
 import 'pitch_diagram.dart';
@@ -617,10 +618,14 @@ class _NotebookState extends State<Notebook> {
         }
       }else{
         final db=await DictionaryStore.instance.builtin();
-        final rows=await db.rawQuery('SELECT * FROM entries WHERE upper(jlpt)=? OR jlpt=? ORDER BY RANDOM() LIMIT 240',[choice,choice.substring(1)]);
-        result.addAll(mergeStudyDuplicates(rows.map((r)=>Map<String,dynamic>.from(r))).take(100));
+        final rows=await db.rawQuery('SELECT * FROM entries WHERE upper(jlpt)=? OR jlpt=?',[choice,choice.substring(1)]);
+        result.addAll(mergeStudyDuplicates(rows.map((r)=>Map<String,dynamic>.from(r))));
       }
       if(!mounted)return;
+      if(choice!='medical'){
+        await Navigator.push(context,MaterialPageRoute(builder:(_)=>LegacyStudyPage(level:choice,legacyLevels:legacyLevels(choice),local:result,openDetail:openDetail,save:saveFromDictionary,openOriginal:openLegacyVocabulary)));
+        return;
+      }
       await Navigator.push(context,MaterialPageRoute(builder:(c)=>Scaffold(appBar:AppBar(title:Text(choice=='medical'?'医疗护理日语':'JLPT '+choice+' 参考词汇')),body:ListView(children:[
       if(choice!='medical')...[
         for(final level in legacyLevels(choice))Padding(padding:const EdgeInsets.fromLTRB(12,6,12,6),child:Card(child:ListTile(
@@ -823,7 +828,7 @@ class _WordDetailState extends State<WordDetail>{
   List<int> pitches=[];
   late RowData entry;
   @override void initState(){super.initState();entry={...widget.entry};refresh().then((_)async{final value=await DictionaryStore.instance.enrichment(entry);final accents=await DictionaryStore.instance.pitchAccent(entry);if(mounted)setState((){enrichment=value;pitches=accents;});});}
-  Future<void> refresh() async {try{final found=await DictionaryStore.instance.search(entry['word'].toString());final exact=found.where((r)=>r['word']==entry['word']&&(entry['reading']==null||r['reading']==entry['reading'])).toList();if(mounted&&exact.isNotEmpty)setState(()=>entry={...entry,...exact.first});}catch(_){}}
+  Future<void> refresh() async {try{final found=await DictionaryStore.instance.search(entry['word'].toString());final exact=found.where((r)=>r['word']==entry['word']&&(entry['reading']==null||r['reading']==entry['reading'])).toList();if(mounted&&exact.isNotEmpty)setState(()=>entry={...exact.first,...entry,'meaning':{...cleanDictionaryText(exact.first['meaning']).split('\n'),...cleanDictionaryText(entry['meaning']).split('\n')}.where((v)=>v.trim().isNotEmpty).join('\n')});}catch(_){}}
   Future<void> loadWiki() async{
     if(wikiBusy)return;
     setState((){wikiBusy=true;wikiError='';});
@@ -872,6 +877,14 @@ class _WordDetailState extends State<WordDetail>{
     if(cleanDictionaryText(entry['extra']).isNotEmpty)Text(cleanDictionaryText(entry['extra'])),
     const SizedBox(height:16),Text('中文释义',style:Theme.of(context).textTheme.titleMedium?.copyWith(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.bold)),
     const SizedBox(height:8),Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerLow,borderRadius:BorderRadius.circular(16)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[for(final (index,meaning) in dictionaryMeaning(entry['meaning']).split('\n').where((v)=>v.trim().isNotEmpty).indexed)Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Text((index+1).toString().padLeft(2,'0'),style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w700)),const SizedBox(width:12),Expanded(child:selectable(meaning,style:Theme.of(context).textTheme.bodyLarge?.copyWith(height:1.6)))]))])),
+    if(entry['legacySource']!=null)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text('旧版词表补充',style:Theme.of(context).textTheme.titleMedium),
+      if((entry['legacyPitch'] as List?)?.isNotEmpty==true)Text('原表音调：'+(entry['legacyPitch'] as List).join(' / ')),
+      if((entry['legacyOriginal']??'').toString().isNotEmpty)Text('原表写法：'+entry['legacyOriginal'].toString()),
+      if((entry['legacyNote']??'').toString().isNotEmpty)Text('备注：'+entry['legacyNote'].toString()),
+      const Text('旧版等级仅供参考；繁体中文释义来自原网页。'),
+      TextButton(onPressed:()=>launchUrl(Uri.parse(entry['legacySource'].toString()),mode:LaunchMode.externalApplication),child:const Text('查看原始来源'))
+    ]))),
     if(legacyLevels((entry['legacyStudyLevel']??entry['jlpt']??'').toString()).isNotEmpty)ExpansionTile(
       tilePadding:EdgeInsets.zero,
       title:const Text('旧版能力试验词汇 · 在线补充'),

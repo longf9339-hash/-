@@ -2,7 +2,7 @@
 
 **日语学习 · 中日离线辞书 · Android / iOS**
 
-当前版本：**v0.5.0+25**（2026-12-16）
+当前源码版本：**v0.5.0+26**（构建待验证）；最近成功安装包为 v0.5.0+25。
 
 [![Build mobile prototype](https://github.com/longf9339-hash/-/actions/workflows/build.yml/badge.svg)](https://github.com/longf9339-hash/-/actions/workflows/build.yml)
 
@@ -48,6 +48,8 @@ GitHub Artifacts 下载可能需要登录，且有保留期限。若上述构建
 在线资料保留原网页的汉字、假名、音调和繁体中文释义。支持选词后查本地辞书、在词条详情中尝试定位原表。未确认再分发授权，不将完整网页数据打包到应用中。页面内完全相同的行尝试自动隐藏；不同网页之间尚未进行统一词条合并。
 
 ## 版本更新
+
+- **v0.5.0+26**：考级词汇合集联网解析旧版表格并原生显示，合并本地词条、搜索、朗读和收藏，未打包网页数据。
 
 完整记录见 [CHANGELOG.md](CHANGELOG.md)。
 

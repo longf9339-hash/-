@@ -117,6 +117,9 @@ List<Map<String,dynamic>> mergeStudyDuplicates(Iterable<Map<String,dynamic>> ent
     for(final field in ['example','translation','synonyms','antonyms','collocations','extra','pos']){
       if(cleanDictionaryText(item[field]).isEmpty&&cleanDictionaryText(row[field]).isNotEmpty)item[field]=row[field];
     }
+    for(final field in ['legacyLevel','legacySource','legacyPitch','legacyOriginal','legacyNote','legacyOldGrade']){
+      if(row[field]!=null&&(item[field]==null||item[field].toString().isEmpty))item[field]=row[field];
+    }
     item['meaning']=meanings.join('\n');
     if(origins.isNotEmpty)item['origin']=origins.join(' / ');
   }
